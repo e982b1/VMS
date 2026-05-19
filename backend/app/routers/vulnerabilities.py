@@ -615,6 +615,8 @@ async def submit_retest(
 @router.put("/{vuln_id}/close", response_model=VulnerabilityResponse)
 async def close_vulnerability(
     vuln_id: int,
+    reason: str = Form(...),
+    files: List[UploadFile] = File(default=[]),
     db: Session = Depends(get_db),
     current_user: User = Depends(require_roles([UserRole.ADMIN.value, UserRole.SECURITY.value]))
 ):
@@ -622,12 +624,47 @@ async def close_vulnerability(
     if not vuln:
         raise HTTPException(status_code=404, detail="Vulnerability not found")
 
+    if not reason or not reason.strip():
+        raise HTTPException(status_code=400, detail="关闭原因不能为空")
+
     vuln.status = VulnerabilityStatus.CLOSED.value
     vuln.closed_at = datetime.utcnow()
     db.commit()
     db.refresh(vuln)
 
-    _create_log(db, vuln.id, current_user.id, "closed", f"漏洞被 {current_user.username} 手动关闭")
+    reason_text = f"。关闭原因：{reason}"
+    
+    if files and len(files) > 0:
+        allowed_extensions = ['.jpg', '.jpeg', '.png', '.gif', '.bmp', '.pdf', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx', '.zip', '.rar', '.txt']
+        upload_dir = os.path.abspath(f"uploads/vulnerabilities/{vuln_id}")
+        os.makedirs(upload_dir, exist_ok=True)
+        
+        for file in files:
+            ext = os.path.splitext(file.filename)[1].lower()
+            if ext not in allowed_extensions:
+                raise HTTPException(status_code=400, detail=f"不支持的文件类型：{ext}。支持的类型：{', '.join(allowed_extensions)}")
+            
+            safe_filename = f"{datetime.now().strftime('%Y%m%d%H%M%S')}{current_user.id}_{file.filename}"
+            file_path = os.path.join(upload_dir, safe_filename)
+            
+            try:
+                content = await file.read()
+                with open(file_path, "wb") as buffer:
+                    buffer.write(content)
+                
+                attachment = VulnerabilityAttachment(
+                    vulnerability_id=vuln_id,
+                    filename=file.filename,
+                    file_path=file_path,
+                    file_type=file.content_type if file.content_type else ext,
+                    uploaded_by=current_user.id
+                )
+                db.add(attachment)
+                reason_text += f"。上传了 {len(files)} 个附件"
+            except Exception:
+                raise HTTPException(status_code=500, detail="文件上传失败")
+    
+    _create_log(db, vuln.id, current_user.id, "closed", f"漏洞被 {current_user.username} 手动关闭{reason_text}")
     return VulnerabilityResponse.model_validate(vuln)
 
 

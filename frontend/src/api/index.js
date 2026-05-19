@@ -101,7 +101,16 @@ export const vulnerabilityAPI = {
     headers: { 'Content-Type': 'multipart/form-data' }
   }),
   retest: (id, data) => api.put(`/vulnerabilities/${id}/retest`, data),
-  close: (id) => api.put(`/vulnerabilities/${id}/close`),
+  close: (id, reason, files) => {
+    const formData = new FormData()
+    formData.append('reason', reason)
+    if (files && files.length > 0) {
+      files.forEach(file => formData.append('files', file))
+    }
+    return api.put(`/vulnerabilities/${id}/close`, formData, {
+      headers: { 'Content-Type': 'multipart/form-data' }
+    })
+  },
   getLogs: (id) => api.get(`/vulnerabilities/${id}/logs`),
   getRetests: (id) => api.get(`/vulnerabilities/${id}/retests`),
   getAttachments: (id) => api.get(`/vulnerabilities/${id}/attachments`),
