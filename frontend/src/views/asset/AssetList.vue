@@ -5,7 +5,7 @@
       <div class="actions">
         <el-input v-model="keyword" placeholder="搜索IP/URL/应用系统" style="width: 200px; margin-right: 10px" clearable @clear="loadAssets" @keyup.enter="loadAssets" />
         <el-select v-model="department" placeholder="筛选部门" style="width: 150px; margin-right: 10px" clearable @change="loadAssets">
-          <el-option v-for="dept in departments" :key="dept" :label="dept" :value="dept" />
+          <el-option v-for="item in deptOptions" :key="item.value" :label="item.label" :value="item.value" />
         </el-select>
         <el-button type="primary" @click="loadAssets">搜索</el-button>
         <el-button v-if="userStore.canManageAssets" type="success" @click="handleImport">导入</el-button>
@@ -61,14 +61,18 @@
 
     <el-dialog v-model="editDialogVisible" :title="editForm.id ? '编辑资产' : '新增资产'" width="600px">
       <el-form :model="editForm" label-width="100px">
-        <el-form-item label="IP地址">
+        <el-form-item label="IP 地址">
           <el-input v-model="editForm.ip" />
         </el-form-item>
         <el-form-item label="操作系统">
-          <el-input v-model="editForm.os" />
+          <el-select v-model="editForm.os" placeholder="请选择操作系统" filterable allow-create default-first-option style="width: 100%">
+            <el-option v-for="item in osTypes" :key="item.value" :label="item.label" :value="item.value" />
+          </el-select>
         </el-form-item>
         <el-form-item label="数据库类型">
-          <el-input v-model="editForm.db_type" />
+          <el-select v-model="editForm.db_type" placeholder="请选择数据库类型" filterable allow-create default-first-option style="width: 100%">
+            <el-option v-for="item in dbTypes" :key="item.value" :label="item.label" :value="item.value" />
+          </el-select>
         </el-form-item>
         <el-form-item label="URL">
           <el-input v-model="editForm.url" />
@@ -79,13 +83,17 @@
           </el-select>
         </el-form-item>
         <el-form-item label="部门">
-          <el-input v-model="editForm.department" />
+          <el-select v-model="editForm.department" placeholder="请选择部门" filterable allow-create default-first-option style="width: 100%">
+            <el-option v-for="item in deptOptions" :key="item.value" :label="item.label" :value="item.value" />
+          </el-select>
         </el-form-item>
         <el-form-item label="应用系统">
           <el-input v-model="editForm.app_system" />
         </el-form-item>
         <el-form-item label="技术栈">
-          <el-input v-model="editForm.tech_stack" />
+          <el-select v-model="editForm.tech_stack" placeholder="请选择技术栈" filterable allow-create default-first-option style="width: 100%">
+            <el-option v-for="item in techStacks" :key="item.value" :label="item.label" :value="item.value" />
+          </el-select>
         </el-form-item>
         <el-form-item label="端口/服务">
           <el-input v-model="editForm.port_service" type="textarea" />
@@ -123,8 +131,8 @@
 <script setup>
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { assetAPI, userAPI } from '@/api'
 import { useUserStore } from '@/stores/user'
+import { assetAPI, userAPI, dictionaryAPI } from '@/api'
 
 const userStore = useUserStore()
 
@@ -133,6 +141,10 @@ const loading = ref(false)
 const keyword = ref('')
 const department = ref('')
 const departments = ref([])
+const deptOptions = ref([])
+const osTypes = ref([])
+const dbTypes = ref([])
+const techStacks = ref([])
 const page = ref(1)
 const pageSize = ref(20)
 const total = ref(0)
@@ -188,6 +200,18 @@ const loadDepartments = async () => {
   const allAssets = await assetAPI.list({ page_size: 1000 })
   const depts = [...new Set(allAssets.map(a => a.department).filter(Boolean))]
   departments.value = depts
+}
+
+const loadDictionaries = async () => {
+  try {
+    const res = await dictionaryAPI.list({ page_size: 1000 })
+    deptOptions.value = res.items.filter(item => item.category === 'department').map(i => ({ label: i.name, value: i.name }))
+    osTypes.value = res.items.filter(item => item.category === 'os_type').map(i => ({ label: i.name, value: i.name }))
+    dbTypes.value = res.items.filter(item => item.category === 'db_type').map(i => ({ label: i.name, value: i.name }))
+    techStacks.value = res.items.filter(item => item.category === 'tech_stack').map(i => ({ label: i.name, value: i.name }))
+  } catch (error) {
+    console.error('Failed to load dictionaries:', error)
+  }
 }
 
 const handleEdit = (row) => {
@@ -323,6 +347,7 @@ onMounted(() => {
   loadAssets()
   loadUsers()
   loadDepartments()
+  loadDictionaries()
 })
 </script>
 

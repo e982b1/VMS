@@ -109,14 +109,18 @@
 
     <el-dialog v-model="editDialogVisible" title="编辑资产" width="600px">
       <el-form :model="editForm" label-width="100px">
-        <el-form-item label="IP地址">
+        <el-form-item label="IP 地址">
           <el-input v-model="editForm.ip" />
         </el-form-item>
         <el-form-item label="操作系统">
-          <el-input v-model="editForm.os" />
+          <el-select v-model="editForm.os" placeholder="请选择操作系统" filterable allow-create default-first-option style="width: 100%">
+            <el-option v-for="item in osTypes" :key="item.value" :label="item.label" :value="item.value" />
+          </el-select>
         </el-form-item>
         <el-form-item label="数据库类型">
-          <el-input v-model="editForm.db_type" />
+          <el-select v-model="editForm.db_type" placeholder="请选择数据库类型" filterable allow-create default-first-option style="width: 100%">
+            <el-option v-for="item in dbTypes" :key="item.value" :label="item.label" :value="item.value" />
+          </el-select>
         </el-form-item>
         <el-form-item label="URL">
           <el-input v-model="editForm.url" />
@@ -127,13 +131,17 @@
           </el-select>
         </el-form-item>
         <el-form-item label="部门">
-          <el-input v-model="editForm.department" />
+          <el-select v-model="editForm.department" placeholder="请选择部门" filterable allow-create default-first-option style="width: 100%">
+            <el-option v-for="item in departments" :key="item.value" :label="item.label" :value="item.value" />
+          </el-select>
         </el-form-item>
         <el-form-item label="应用系统">
           <el-input v-model="editForm.app_system" />
         </el-form-item>
         <el-form-item label="技术栈">
-          <el-input v-model="editForm.tech_stack" />
+          <el-select v-model="editForm.tech_stack" placeholder="请选择技术栈" filterable allow-create default-first-option style="width: 100%">
+            <el-option v-for="item in techStacks" :key="item.value" :label="item.label" :value="item.value" />
+          </el-select>
         </el-form-item>
         <el-form-item label="端口/服务">
           <el-input v-model="editForm.port_service" type="textarea" />
@@ -151,7 +159,7 @@
 import { ref, reactive, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { assetAPI, userAPI, vulnerabilityAPI } from '@/api'
+import { assetAPI, userAPI, vulnerabilityAPI, dictionaryAPI } from '@/api'
 import { useUserStore } from '@/stores/user'
 
 const route = useRoute()
@@ -163,6 +171,10 @@ const stats = ref({})
 const vulnerabilities = ref([])
 const history = ref([])
 const users = ref([])
+const osTypes = ref([])
+const dbTypes = ref([])
+const departments = ref([])
+const techStacks = ref([])
 const loading = ref(false)
 const editDialogVisible = ref(false)
 
@@ -177,6 +189,18 @@ const editForm = reactive({
   tech_stack: '',
   port_service: ''
 })
+
+const loadDictionaries = async () => {
+  try {
+    const res = await dictionaryAPI.list({ page_size: 1000 })
+    osTypes.value = res.items.filter(item => item.category === 'os_type').map(i => ({ label: i.name, value: i.name }))
+    dbTypes.value = res.items.filter(item => item.category === 'db_type').map(i => ({ label: i.name, value: i.name }))
+    departments.value = res.items.filter(item => item.category === 'department').map(i => ({ label: i.name, value: i.name }))
+    techStacks.value = res.items.filter(item => item.category === 'tech_stack').map(i => ({ label: i.name, value: i.name }))
+  } catch (error) {
+    console.error('Failed to load dictionaries:', error)
+  }
+}
 
 const loadData = async () => {
   loading.value = true
@@ -249,6 +273,7 @@ const getStatusText = (status) => {
 
 onMounted(() => {
   loadData()
+  loadDictionaries()
 })
 </script>
 

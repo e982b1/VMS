@@ -8,10 +8,14 @@
           <el-input v-model="form.ip" placeholder="请输入IP地址" />
         </el-form-item>
         <el-form-item label="操作系统">
-          <el-input v-model="form.os" placeholder="如: Windows Server 2019" />
+          <el-select v-model="form.os" placeholder="请选择操作系统" filterable allow-create default-first-option style="width: 100%">
+            <el-option v-for="item in osTypes" :key="item.value" :label="item.label" :value="item.value" />
+          </el-select>
         </el-form-item>
         <el-form-item label="数据库类型">
-          <el-input v-model="form.db_type" placeholder="如: MySQL 8.0" />
+          <el-select v-model="form.db_type" placeholder="请选择数据库类型" filterable allow-create default-first-option style="width: 100%">
+            <el-option v-for="item in dbTypes" :key="item.value" :label="item.label" :value="item.value" />
+          </el-select>
         </el-form-item>
         <el-form-item label="URL">
           <el-input v-model="form.url" placeholder="如: https://example.com" />
@@ -22,13 +26,17 @@
           </el-select>
         </el-form-item>
         <el-form-item label="部门">
-          <el-input v-model="form.department" placeholder="请输入部门名称" />
+          <el-select v-model="form.department" placeholder="请选择部门" filterable allow-create default-first-option style="width: 100%">
+            <el-option v-for="item in departments" :key="item.value" :label="item.label" :value="item.value" />
+          </el-select>
         </el-form-item>
         <el-form-item label="应用系统">
           <el-input v-model="form.app_system" placeholder="请输入应用系统名称" />
         </el-form-item>
         <el-form-item label="技术栈">
-          <el-input v-model="form.tech_stack" placeholder="如: Vue3, FastAPI, MySQL" />
+          <el-select v-model="form.tech_stack" placeholder="请选择技术栈" filterable allow-create default-first-option style="width: 100%">
+            <el-option v-for="item in techStacks" :key="item.value" :label="item.label" :value="item.value" />
+          </el-select>
         </el-form-item>
         <el-form-item label="端口/服务">
           <el-input v-model="form.port_service" type="textarea" :rows="3" placeholder="如: 80(HTTP), 443(HTTPS), 3306(MySQL)" />
@@ -46,12 +54,16 @@
 import { ref, reactive, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { assetAPI, userAPI } from '@/api'
+import { assetAPI, userAPI, dictionaryAPI } from '@/api'
 
 const router = useRouter()
 const formRef = ref()
 const loading = ref(false)
 const users = ref([])
+const osTypes = ref([])
+const dbTypes = ref([])
+const departments = ref([])
+const techStacks = ref([])
 
 const form = reactive({
   ip: '',
@@ -74,6 +86,18 @@ const loadUsers = async () => {
   }
 }
 
+const loadDictionaries = async () => {
+  try {
+    const res = await dictionaryAPI.list({ page_size: 1000 })
+    osTypes.value = res.items.filter(item => item.category === 'os_type').map(i => ({ label: i.name, value: i.name }))
+    dbTypes.value = res.items.filter(item => item.category === 'db_type').map(i => ({ label: i.name, value: i.name }))
+    departments.value = res.items.filter(item => item.category === 'department').map(i => ({ label: i.name, value: i.name }))
+    techStacks.value = res.items.filter(item => item.category === 'tech_stack').map(i => ({ label: i.name, value: i.name }))
+  } catch (error) {
+    console.error('Failed to load dictionaries:', error)
+  }
+}
+
 const handleSubmit = async () => {
   loading.value = true
   try {
@@ -89,6 +113,7 @@ const handleSubmit = async () => {
 
 onMounted(() => {
   loadUsers()
+  loadDictionaries()
 })
 </script>
 
