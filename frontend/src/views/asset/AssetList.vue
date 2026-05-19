@@ -27,7 +27,17 @@
           {{ row.owner?.username || '-' }}
         </template>
       </el-table-column>
-      <el-table-column prop="tech_stack" label="技术栈" min-width="120" show-overflow-tooltip />
+      <el-table-column prop="tech_stack" label="技术栈" min-width="150">
+        <template #default="{ row }">
+          <template v-if="row.tech_stack">
+            <el-tag v-for="(tag, index) in row.tech_stack.split(',').filter(t => t.trim()).slice(0, 3)" :key="index" size="small" style="margin-right: 4px; margin-bottom: 2px">
+              {{ tag.trim() }}
+            </el-tag>
+            <el-tag v-if="row.tech_stack.split(',').filter(t => t.trim()).length > 3" size="small">+{{ row.tech_stack.split(',').filter(t => t.trim()).length - 3 }}</el-tag>
+          </template>
+          <span v-else>-</span>
+        </template>
+      </el-table-column>
       <el-table-column label="漏洞统计" width="150">
         <template #default="{ row }">
           <el-tag type="danger" size="small" v-if="row.vuln_stats?.critical > 0">{{ row.vuln_stats.critical }} 严重</el-tag>
@@ -91,7 +101,7 @@
           <el-input v-model="editForm.app_system" />
         </el-form-item>
         <el-form-item label="技术栈">
-          <el-select v-model="editForm.tech_stack" placeholder="请选择技术栈" filterable allow-create default-first-option style="width: 100%">
+          <el-select v-model="editForm.tech_stack" placeholder="请选择技术栈（可多选）" filterable allow-create default-first-option multiple style="width: 100%">
             <el-option v-for="item in techStacks" :key="item.value" :label="item.label" :value="item.value" />
           </el-select>
         </el-form-item>
@@ -165,7 +175,7 @@ const editForm = reactive({
   owner_id: null,
   department: '',
   app_system: '',
-  tech_stack: '',
+  tech_stack: [],
   port_service: ''
 })
 
@@ -224,7 +234,7 @@ const handleEdit = (row) => {
     owner_id: row.owner_id,
     department: row.department,
     app_system: row.app_system,
-    tech_stack: row.tech_stack,
+    tech_stack: row.tech_stack ? row.tech_stack.split(',').filter(t => t.trim()) : [],
     port_service: row.port_service
   })
   editDialogVisible.value = true
@@ -232,11 +242,15 @@ const handleEdit = (row) => {
 
 const handleSave = async () => {
   try {
+    const submitData = {
+      ...editForm,
+      tech_stack: Array.isArray(editForm.tech_stack) ? editForm.tech_stack.join(',') : editForm.tech_stack
+    }
     if (editForm.id) {
-      await assetAPI.update(editForm.id, editForm)
+      await assetAPI.update(editForm.id, submitData)
       ElMessage.success('更新成功')
     } else {
-      await assetAPI.create(editForm)
+      await assetAPI.create(submitData)
       ElMessage.success('创建成功')
     }
     editDialogVisible.value = false

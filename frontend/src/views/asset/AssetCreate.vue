@@ -34,7 +34,7 @@
           <el-input v-model="form.app_system" placeholder="请输入应用系统名称" />
         </el-form-item>
         <el-form-item label="技术栈">
-          <el-select v-model="form.tech_stack" placeholder="请选择技术栈" filterable allow-create default-first-option style="width: 100%">
+          <el-select v-model="form.tech_stack" placeholder="请选择技术栈（可多选）" filterable allow-create default-first-option multiple style="width: 100%">
             <el-option v-for="item in techStacks" :key="item.value" :label="item.label" :value="item.value" />
           </el-select>
         </el-form-item>
@@ -73,7 +73,7 @@ const form = reactive({
   owner_id: null,
   department: '',
   app_system: '',
-  tech_stack: '',
+  tech_stack: [],
   port_service: ''
 })
 
@@ -101,7 +101,11 @@ const loadDictionaries = async () => {
 const handleSubmit = async () => {
   loading.value = true
   try {
-    await assetAPI.create(form)
+    const submitData = {
+      ...form,
+      tech_stack: Array.isArray(form.tech_stack) ? form.tech_stack.join(',') : form.tech_stack
+    }
+    await assetAPI.create(submitData)
     ElMessage.success('资产创建成功')
     router.push('/admin/assets')
   } catch (error) {

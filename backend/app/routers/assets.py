@@ -8,7 +8,7 @@ from app.database import get_db
 from app.models.user import User, UserRole
 from app.models.asset import Asset
 from app.models.asset_history import AssetHistory
-from app.models.vulnerability import Vulnerability
+from app.models.vulnerability import Vulnerability, vulnerability_assets
 from app.schemas.asset import (
     AssetCreate, AssetUpdate, AssetResponse,
     AssetHistoryResponse, AssetStatistics
@@ -35,7 +35,6 @@ async def list_assets(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    from app.models.vulnerability import Vulnerability
     from sqlalchemy import func
     
     query = db.query(Asset).options(joinedload(Asset.owner))
@@ -58,9 +57,14 @@ async def list_assets(
     # Need to return AssetResponse objects, not dicts
     result = []
     for asset in assets:
-        # Calculate vuln stats
-        vuln_query = db.query(Vulnerability.level, func.count(Vulnerability.id).label('count')).filter(
-            Vulnerability.asset_id == asset.id
+        # Calculate vuln stats from both FK and many-to-many
+        vuln_query = db.query(Vulnerability.level, func.count(func.distinct(Vulnerability.id)).label('count')).filter(
+            (Vulnerability.asset_id == asset.id) |
+            (Vulnerability.id.in_(
+                db.query(vulnerability_assets.c.vulnerability_id).filter(
+                    vulnerability_assets.c.asset_id == asset.id
+                )
+            ))
         ).group_by(Vulnerability.level)
         vuln_stats_data = vuln_query.all()
         
@@ -285,33 +289,38 @@ async def get_asset_statistics(
     current_user: User = Depends(get_current_user)
 ):
     asset_id_int = _get_asset_id_int(asset_id)
-    total = db.query(Vulnerability).filter(Vulnerability.asset_id == asset_id_int).count()
+    vuln_filter = (Vulnerability.asset_id == asset_id_int) | (Vulnerability.id.in_(
+        db.query(vulnerability_assets.c.vulnerability_id).filter(
+            vulnerability_assets.c.asset_id == asset_id_int
+        )
+    ))
+    total = db.query(Vulnerability).filter(vuln_filter).count()
     critical = db.query(Vulnerability).filter(
-        Vulnerability.asset_id == asset_id_int,
+        vuln_filter,
         Vulnerability.level == "critical"
     ).count()
     high = db.query(Vulnerability).filter(
-        Vulnerability.asset_id == asset_id_int,
+        vuln_filter,
         Vulnerability.level == "high"
     ).count()
     medium = db.query(Vulnerability).filter(
-        Vulnerability.asset_id == asset_id_int,
+        vuln_filter,
         Vulnerability.level == "medium"
     ).count()
     low = db.query(Vulnerability).filter(
-        Vulnerability.asset_id == asset_id_int,
+        vuln_filter,
         Vulnerability.level == "low"
     ).count()
     info = db.query(Vulnerability).filter(
-        Vulnerability.asset_id == asset_id_int,
+        vuln_filter,
         Vulnerability.level == "info"
     ).count()
     open_count = db.query(Vulnerability).filter(
-        Vulnerability.asset_id == asset_id_int,
+        vuln_filter,
         Vulnerability.status != "closed"
     ).count()
     closed_count = db.query(Vulnerability).filter(
-        Vulnerability.asset_id == asset_id_int,
+        vuln_filter,
         Vulnerability.status == "closed"
     ).count()
 

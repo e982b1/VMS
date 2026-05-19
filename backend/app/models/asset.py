@@ -22,4 +22,5 @@ class Asset(Base):
 
     owner = relationship("User", back_populates="assets")
     vulnerabilities = relationship("Vulnerability", back_populates="asset")
+    related_vulnerabilities = relationship("Vulnerability", secondary="vulnerability_assets", back_populates="assets")
     history_records = relationship("AssetHistory", back_populates="asset")

@@ -14,7 +14,7 @@ from app.models.user import User, UserRole
 from app.models.asset import Asset
 from app.models.vulnerability import (
     Vulnerability, VulnerabilityLog, RetestRecord,
-    VulnerabilityAttachment, VulnerabilityStatus, VulnerabilityLevel
+    VulnerabilityAttachment, VulnerabilityStatus, VulnerabilityLevel, vulnerability_assets
 )
 from app.models.knowledge import Knowledge
 from app.schemas.vulnerability import (
@@ -43,6 +43,7 @@ async def list_vulnerabilities(
 ):
     query = db.query(Vulnerability).options(
         joinedload(Vulnerability.asset),
+        joinedload(Vulnerability.assets),
         joinedload(Vulnerability.discoverer),
         joinedload(Vulnerability.assignee)
     )
@@ -64,7 +65,14 @@ async def list_vulnerabilities(
     if asset_id:
         try:
             asset_id_int = int(asset_id)
-            query = query.filter(Vulnerability.asset_id == asset_id_int)
+            query = query.filter(
+                (Vulnerability.asset_id == asset_id_int) |
+                (Vulnerability.id.in_(
+                    db.query(vulnerability_assets.c.vulnerability_id).filter(
+                        vulnerability_assets.c.asset_id == asset_id_int
+                    )
+                ))
+            )
         except ValueError:
             pass
 
@@ -84,9 +92,11 @@ async def list_vulnerabilities(
     ).group_by(VulnerabilityAttachment.vulnerability_id).all()
     attachment_count_map = {ac.vulnerability_id: ac.count for ac in attachment_counts}
     
-    # 设置每个漏洞的附件数量
+    # 设置每个漏洞的附件数量，并确保 assets 回退到单一 asset
     for v in vulns:
         v.attachment_count = attachment_count_map.get(v.id, 0)
+        if not v.assets and v.asset:
+            v.assets = [v.asset]
     
     return VulnerabilityListResponse(total=total, items=[VulnerabilityResponse.model_validate(v) for v in vulns])
 
@@ -121,6 +131,7 @@ async def export_vulnerabilities(
     
     query = db.query(Vulnerability).options(
         joinedload(Vulnerability.asset),
+        joinedload(Vulnerability.assets),
         joinedload(Vulnerability.discoverer),
         joinedload(Vulnerability.assignee)
     )
@@ -147,7 +158,14 @@ async def export_vulnerabilities(
     if asset_id:
         try:
             asset_id_int = int(asset_id)
-            query = query.filter(Vulnerability.asset_id == asset_id_int)
+            query = query.filter(
+                (Vulnerability.asset_id == asset_id_int) |
+                (Vulnerability.id.in_(
+                    db.query(vulnerability_assets.c.vulnerability_id).filter(
+                        vulnerability_assets.c.asset_id == asset_id_int
+                    )
+                ))
+            )
         except ValueError:
             pass
     
@@ -196,7 +214,7 @@ async def export_vulnerabilities(
             vuln.level,
             vuln.vuln_type or '',
             vuln.status,
-            vuln.asset.name if vuln.asset else '',
+            ', '.join(a.ip for a in vuln.assets) if vuln.assets else (vuln.asset.ip if vuln.asset else ''),
             vuln.discoverer.username if vuln.discoverer else '',
             vuln.assignee.username if vuln.assignee else '',
             str(vuln.discovered_at) if vuln.discovered_at else '',
@@ -235,18 +253,23 @@ async def get_vulnerability(
 ):
     vuln = db.query(Vulnerability).options(
         joinedload(Vulnerability.asset),
+        joinedload(Vulnerability.assets),
         joinedload(Vulnerability.discoverer),
         joinedload(Vulnerability.assignee)
     ).filter(Vulnerability.id == vuln_id).first()
 
     if not vuln:
         raise HTTPException(status_code=404, detail="Vulnerability not found")
-    
+
     # 计算附件数量
     vuln.attachment_count = db.query(VulnerabilityAttachment).filter(
         VulnerabilityAttachment.vulnerability_id == vuln_id
     ).count()
-    
+
+    # 如果没有多对多关联资产，回退到单一 asset_id 关联
+    if not vuln.assets and vuln.asset:
+        vuln.assets = [vuln.asset]
+
     return VulnerabilityResponse.model_validate(vuln)
 
 
@@ -256,28 +279,42 @@ async def create_vulnerability(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_roles([UserRole.ADMIN.value, UserRole.SECURITY.value]))
 ):
-    if vuln_data.asset_id:
-        asset = db.query(Asset).filter(Asset.id == vuln_data.asset_id).first()
-        if not asset:
-            raise HTTPException(status_code=400, detail="Asset not found")
+    vuln_dict = vuln_data.model_dump(exclude_unset=True, exclude={'asset_ids'})
+    vuln_dict['discoverer_id'] = current_user.id
+    vuln_dict['status'] = VulnerabilityStatus.SUBMITTED.value
 
-    vuln = Vulnerability(
-        **vuln_data.model_dump(exclude_unset=True),
-        discoverer_id=current_user.id,
-        status=VulnerabilityStatus.SUBMITTED.value
-    )
+    if vuln_data.asset_ids and len(vuln_data.asset_ids) > 0:
+        validated_asset_ids = []
+        for aid in vuln_data.asset_ids:
+            asset = db.query(Asset).filter(Asset.id == aid).first()
+            if not asset:
+                raise HTTPException(status_code=400, detail=f"Asset with id {aid} not found")
+            validated_asset_ids.append(aid)
+        vuln_dict['asset_id'] = validated_asset_ids[0]
+    else:
+        validated_asset_ids = []
+
+    vuln = Vulnerability(**vuln_dict)
     db.add(vuln)
+    db.flush()
+
+    for aid in validated_asset_ids:
+        stmt = vulnerability_assets.insert().values(vulnerability_id=vuln.id, asset_id=aid)
+        db.execute(stmt)
+
     db.commit()
     db.refresh(vuln)
 
     _create_log(db, vuln.id, current_user.id, "created", f"漏洞由 {current_user.username} 创建")
 
-    if vuln_data.asset_id and asset and asset.owner_id:
-        vuln.assignee_id = asset.owner_id
-        vuln.status = VulnerabilityStatus.ASSIGNED.value
-        db.commit()
-        db.refresh(vuln)
-        _create_log(db, vuln.id, current_user.id, "auto_assigned", f"自动分配给资产负责人 {asset.owner.username}")
+    if validated_asset_ids:
+        primary_asset = db.query(Asset).filter(Asset.id == validated_asset_ids[0]).first()
+        if primary_asset and primary_asset.owner_id:
+            vuln.assignee_id = primary_asset.owner_id
+            vuln.status = VulnerabilityStatus.ASSIGNED.value
+            db.commit()
+            db.refresh(vuln)
+            _create_log(db, vuln.id, current_user.id, "auto_assigned", f"自动分配给资产负责人 {primary_asset.owner.username}")
 
     return VulnerabilityResponse.model_validate(vuln)
 
@@ -388,11 +425,30 @@ async def update_vulnerability(
     if not vuln:
         raise HTTPException(status_code=404, detail="Vulnerability not found")
 
-    update_data = vuln_data.model_dump(exclude_unset=True)
+    update_data = vuln_data.model_dump(exclude_unset=True, exclude={'asset_ids'})
     for field, new_value in update_data.items():
         old_value = getattr(vuln, field)
         if old_value != new_value:
             setattr(vuln, field, new_value)
+
+    if vuln_data.asset_ids is not None:
+        db.execute(
+            vulnerability_assets.delete().where(
+                vulnerability_assets.c.vulnerability_id == vuln_id
+            )
+        )
+        for aid in vuln_data.asset_ids:
+            asset = db.query(Asset).filter(Asset.id == aid).first()
+            if not asset:
+                raise HTTPException(status_code=400, detail=f"Asset with id {aid} not found")
+            db.execute(
+                vulnerability_assets.insert().values(vulnerability_id=vuln_id, asset_id=aid)
+            )
+        vuln.asset_id = vuln_data.asset_ids[0] if vuln_data.asset_ids else None
+        if vuln_data.asset_ids:
+            primary_asset = db.query(Asset).filter(Asset.id == vuln_data.asset_ids[0]).first()
+            if primary_asset and primary_asset.owner_id and not vuln.assignee_id:
+                vuln.assignee_id = primary_asset.owner_id
 
     db.commit()
     db.refresh(vuln)

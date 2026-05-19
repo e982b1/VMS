@@ -18,7 +18,14 @@
         <el-descriptions-item label="负责人">{{ asset.owner?.username || '-' }}</el-descriptions-item>
         <el-descriptions-item label="部门">{{ asset.department || '-' }}</el-descriptions-item>
         <el-descriptions-item label="应用系统">{{ asset.app_system || '-' }}</el-descriptions-item>
-        <el-descriptions-item label="技术栈">{{ asset.tech_stack || '-' }}</el-descriptions-item>
+        <el-descriptions-item label="技术栈">
+          <template v-if="asset.tech_stack">
+            <el-tag v-for="(tag, index) in asset.tech_stack.split(',').filter(t => t.trim())" :key="index" style="margin-right: 4px; margin-bottom: 4px">
+              {{ tag.trim() }}
+            </el-tag>
+          </template>
+          <template v-else>-</template>
+        </el-descriptions-item>
         <el-descriptions-item label="端口/服务" :span="2">{{ asset.port_service || '-' }}</el-descriptions-item>
         <el-descriptions-item label="创建时间">{{ asset.created_at || '-' }}</el-descriptions-item>
         <el-descriptions-item label="更新时间">{{ asset.updated_at || '-' }}</el-descriptions-item>
@@ -139,7 +146,7 @@
           <el-input v-model="editForm.app_system" />
         </el-form-item>
         <el-form-item label="技术栈">
-          <el-select v-model="editForm.tech_stack" placeholder="请选择技术栈" filterable allow-create default-first-option style="width: 100%">
+          <el-select v-model="editForm.tech_stack" placeholder="请选择技术栈（可多选）" filterable allow-create default-first-option multiple style="width: 100%">
             <el-option v-for="item in techStacks" :key="item.value" :label="item.label" :value="item.value" />
           </el-select>
         </el-form-item>
@@ -186,7 +193,7 @@ const editForm = reactive({
   owner_id: null,
   department: '',
   app_system: '',
-  tech_stack: '',
+  tech_stack: [],
   port_service: ''
 })
 
@@ -234,7 +241,7 @@ const handleEdit = () => {
     owner_id: asset.value.owner_id,
     department: asset.value.department,
     app_system: asset.value.app_system,
-    tech_stack: asset.value.tech_stack,
+    tech_stack: asset.value.tech_stack ? asset.value.tech_stack.split(',').filter(t => t.trim()) : [],
     port_service: asset.value.port_service
   })
   editDialogVisible.value = true
@@ -242,7 +249,11 @@ const handleEdit = () => {
 
 const handleSave = async () => {
   try {
-    await assetAPI.update(route.params.id, editForm)
+    const submitData = {
+      ...editForm,
+      tech_stack: Array.isArray(editForm.tech_stack) ? editForm.tech_stack.join(',') : editForm.tech_stack
+    }
+    await assetAPI.update(route.params.id, submitData)
     ElMessage.success('更新成功')
     editDialogVisible.value = false
     loadData()
