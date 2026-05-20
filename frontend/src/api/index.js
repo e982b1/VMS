@@ -80,7 +80,8 @@ export const assetAPI = {
     params: { ids: ids.join(',') },
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' }
   }),
-  getStatistics: (id) => api.get(`/assets/${id}/statistics`)
+  getStatistics: (id) => api.get(`/assets/${id}/statistics`),
+  getHistory: (id) => api.get(`/assets/${id}/history`)
 }
 
 export const vulnerabilityAPI = {
