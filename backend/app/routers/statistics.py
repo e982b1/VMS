@@ -1,12 +1,12 @@
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from typing import Optional
 from datetime import datetime, timedelta
 from app.database import get_db
 from app.models.user import User, UserRole
 from app.models.asset import Asset
-from app.models.vulnerability import Vulnerability, VulnerabilityStatus, VulnerabilityLevel
+from app.models.vulnerability import Vulnerability, VulnerabilityStatus, VulnerabilityLevel, vulnerability_assets
 from app.utils.security import get_current_user, require_roles
 
 router = APIRouter(prefix="/api/statistics", tags=["统计分析"])
@@ -170,20 +170,28 @@ async def get_asset_risk_distribution(
     assets = db.query(Asset).all()
     results = []
     for asset in assets:
-        critical = db.query(Vulnerability).filter(
+        vuln_filter = or_(
             Vulnerability.asset_id == asset.id,
+            Vulnerability.id.in_(
+                db.query(vulnerability_assets.c.vulnerability_id).filter(
+                    vulnerability_assets.c.asset_id == asset.id
+                )
+            )
+        )
+        critical = db.query(Vulnerability).filter(
+            vuln_filter,
             Vulnerability.level == VulnerabilityLevel.CRITICAL.value
         ).count()
         high = db.query(Vulnerability).filter(
-            Vulnerability.asset_id == asset.id,
+            vuln_filter,
             Vulnerability.level == VulnerabilityLevel.HIGH.value
         ).count()
         medium = db.query(Vulnerability).filter(
-            Vulnerability.asset_id == asset.id,
+            vuln_filter,
             Vulnerability.level == VulnerabilityLevel.MEDIUM.value
         ).count()
         low = db.query(Vulnerability).filter(
-            Vulnerability.asset_id == asset.id,
+            vuln_filter,
             Vulnerability.level == VulnerabilityLevel.LOW.value
         ).count()
 
@@ -212,20 +220,28 @@ async def get_top_risk_assets(
     assets = db.query(Asset).all()
     results = []
     for asset in assets:
-        critical = db.query(Vulnerability).filter(
+        vuln_filter = or_(
             Vulnerability.asset_id == asset.id,
+            Vulnerability.id.in_(
+                db.query(vulnerability_assets.c.vulnerability_id).filter(
+                    vulnerability_assets.c.asset_id == asset.id
+                )
+            )
+        )
+        critical = db.query(Vulnerability).filter(
+            vuln_filter,
             Vulnerability.level == VulnerabilityLevel.CRITICAL.value
         ).count()
         high = db.query(Vulnerability).filter(
-            Vulnerability.asset_id == asset.id,
+            vuln_filter,
             Vulnerability.level == VulnerabilityLevel.HIGH.value
         ).count()
         medium = db.query(Vulnerability).filter(
-            Vulnerability.asset_id == asset.id,
+            vuln_filter,
             Vulnerability.level == VulnerabilityLevel.MEDIUM.value
         ).count()
         low = db.query(Vulnerability).filter(
-            Vulnerability.asset_id == asset.id,
+            vuln_filter,
             Vulnerability.level == VulnerabilityLevel.LOW.value
         ).count()
 

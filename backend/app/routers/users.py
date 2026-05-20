@@ -52,18 +52,22 @@ async def create_user(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_roles([UserRole.ADMIN.value]))
 ):
-    existing = db.query(User).filter(
-        (User.username == user_data.username) | (User.email == user_data.email)
-    ).first()
+    existing = db.query(User).filter(User.username == user_data.username).first()
     if existing:
-        raise HTTPException(status_code=400, detail="Username or email already exists")
+        raise HTTPException(status_code=400, detail="Username already exists")
+
+    if user_data.email:
+        email_exists = db.query(User).filter(User.email == user_data.email).first()
+        if email_exists:
+            raise HTTPException(status_code=400, detail="Email already exists")
 
     user = User(
         username=user_data.username,
         email=user_data.email,
         password=get_password_hash(user_data.password),
         role=user_data.role,
-        department=user_data.department
+        department=user_data.department,
+        first_login=True
     )
     db.add(user)
     db.commit()

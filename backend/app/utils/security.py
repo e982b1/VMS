@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta
 from typing import Optional
+import re
 from jose import JWTError, jwt
 from passlib.context import CryptContext
 from fastapi import Depends, HTTPException, status, Request
@@ -13,11 +14,28 @@ pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login", auto_error=False)
 
 
+def validate_password_strength(password: str) -> Optional[str]:
+    if len(password) < 6:
+        return "密码长度不能少于6位"
+    if not re.search(r'[a-z]', password):
+        return "密码必须包含小写字母"
+    if not re.search(r'[A-Z]', password):
+        return "密码必须包含大写字母"
+    if not re.search(r'[0-9]', password):
+        return "密码必须包含数字"
+    if not re.search(r'[^a-zA-Z0-9]', password):
+        return "密码必须包含特殊字符"
+    return None
+
+
 def verify_password(plain_password: str, hashed_password: str) -> bool:
     return pwd_context.verify(plain_password, hashed_password)
 
 
 def get_password_hash(password: str) -> str:
+    error = validate_password_strength(password)
+    if error:
+        raise HTTPException(status_code=400, detail=error)
     return pwd_context.hash(password)
 
 

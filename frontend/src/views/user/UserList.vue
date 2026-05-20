@@ -1,7 +1,7 @@
 <template>
   <div class="user-list">
     <div class="toolbar">
-      <h2>用户管理</h2>
+      <h2>系统管理</h2>
       <div class="actions">
         <el-button type="primary" @click="handleCreate">新增用户</el-button>
       </div>
@@ -32,7 +32,7 @@
           <el-input v-model="editForm.username" :disabled="!!editForm.id" />
         </el-form-item>
         <el-form-item label="邮箱" prop="email">
-          <el-input v-model="editForm.email" />
+          <el-input v-model="editForm.email" placeholder="选填" />
         </el-form-item>
         <el-form-item label="角色" prop="role">
           <el-select v-model="editForm.role" style="width: 100%">
@@ -42,10 +42,13 @@
           </el-select>
         </el-form-item>
         <el-form-item label="部门">
-          <el-input v-model="editForm.department" />
+          <el-select v-model="editForm.department" style="width: 100%" placeholder="请选择部门" clearable>
+            <el-option v-for="dept in departments" :key="dept.value" :label="dept.label" :value="dept.value" />
+          </el-select>
         </el-form-item>
         <el-form-item label="密码" :prop="editForm.id ? '' : 'password'">
-          <el-input v-model="editForm.password" type="password" show-password :placeholder="editForm.id ? '留空则不修改' : '请输入密码'" />
+          <el-input v-if="!editForm.id" v-model="editForm.password" type="password" show-password disabled placeholder="默认密码: Aa1234!" />
+          <el-input v-else v-model="editForm.password" type="password" show-password :placeholder="'留空则不修改'" />
         </el-form-item>
       </el-form>
       <template #footer>
@@ -59,13 +62,14 @@
 <script setup>
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { userAPI } from '@/api'
+import { userAPI, dictionaryAPI } from '@/api'
 
 const formRef = ref()
 
 const users = ref([])
 const loading = ref(false)
 const dialogVisible = ref(false)
+const departments = ref([])
 
 const editForm = reactive({
   id: null,
@@ -79,11 +83,18 @@ const editForm = reactive({
 const rules = {
   username: [{ required: true, message: '请输入用户名', trigger: 'blur' }],
   email: [
-    { required: true, message: '请输入邮箱', trigger: 'blur' },
     { type: 'email', message: '请输入正确的邮箱格式', trigger: 'blur' }
   ],
-  role: [{ required: true, message: '请选择角色', trigger: 'change' }],
-  password: [{ required: true, message: '请输入密码', trigger: 'blur' }]
+  role: [{ required: true, message: '请选择角色', trigger: 'change' }]
+}
+
+const loadDepartments = async () => {
+  try {
+    const res = await dictionaryAPI.list({ page_size: 1000 })
+    departments.value = res.items.filter(item => item.category === 'department').map(i => ({ label: i.name, value: i.name }))
+  } catch (error) {
+    console.error('Failed to load departments:', error)
+  }
 }
 
 const loadUsers = async () => {
@@ -104,7 +115,7 @@ const handleCreate = () => {
     email: '',
     role: 'developer',
     department: '',
-    password: ''
+    password: 'Aa1234!'
   })
   dialogVisible.value = true
 }
@@ -129,6 +140,9 @@ const handleSave = async () => {
     const data = { ...editForm }
     if (!data.password) {
       delete data.password
+    }
+    if (!data.email) {
+      data.email = null
     }
     if (editForm.id) {
       await userAPI.update(editForm.id, data)
@@ -169,6 +183,7 @@ const getRoleText = (role) => {
 
 onMounted(() => {
   loadUsers()
+  loadDepartments()
 })
 </script>
 

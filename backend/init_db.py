@@ -16,7 +16,7 @@ def init_db():
             admin = User(
                 username='admin',
                 email='admin@example.com',
-                password=get_password_hash('admin123'),
+                password=get_password_hash('Admin123*'),
                 role=UserRole.ADMIN.value,
                 department='IT'
             )
@@ -27,7 +27,7 @@ def init_db():
             security = User(
                 username='security',
                 email='security@example.com',
-                password=get_password_hash('security123'),
+                password=get_password_hash('Security123*'),
                 role=UserRole.SECURITY.value,
                 department='安全部'
             )
@@ -38,7 +38,7 @@ def init_db():
             developer = User(
                 username='developer',
                 email='developer@example.com',
-                password=get_password_hash('developer123'),
+                password=get_password_hash('Developer123*'),
                 role=UserRole.DEVELOPER.value,
                 department='研发部'
             )
@@ -47,9 +47,9 @@ def init_db():
         db.commit()
         print('Database initialized successfully!')
         print('Default users:')
-        print('  admin / admin123')
-        print('  security / security123')
-        print('  developer / developer123')
+        print('  admin / Admin123*')
+        print('  security / Security123*')
+        print('  developer / Developer123*')
 
     except Exception as e:
         print(f'Error: {e}')

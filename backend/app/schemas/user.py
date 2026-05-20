@@ -5,7 +5,7 @@ from datetime import datetime
 
 class UserBase(BaseModel):
     username: str
-    email: EmailStr
+    email: Optional[EmailStr] = None
     role: str = "developer"
     department: Optional[str] = None
 
@@ -23,6 +23,7 @@ class UserUpdate(BaseModel):
 
 class UserResponse(UserBase):
     id: int
+    first_login: bool = True
     created_at: datetime
     updated_at: datetime
 
