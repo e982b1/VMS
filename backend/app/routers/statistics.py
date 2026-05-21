@@ -63,11 +63,26 @@ async def get_risk_distribution(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    critical = db.query(Vulnerability).filter(Vulnerability.level == VulnerabilityLevel.CRITICAL.value).count()
-    high = db.query(Vulnerability).filter(Vulnerability.level == VulnerabilityLevel.HIGH.value).count()
-    medium = db.query(Vulnerability).filter(Vulnerability.level == VulnerabilityLevel.MEDIUM.value).count()
-    low = db.query(Vulnerability).filter(Vulnerability.level == VulnerabilityLevel.LOW.value).count()
-    info = db.query(Vulnerability).filter(Vulnerability.level == VulnerabilityLevel.INFO.value).count()
+    critical = db.query(Vulnerability).filter(
+        Vulnerability.level == VulnerabilityLevel.CRITICAL.value,
+        Vulnerability.status != VulnerabilityStatus.CLOSED.value
+    ).count()
+    high = db.query(Vulnerability).filter(
+        Vulnerability.level == VulnerabilityLevel.HIGH.value,
+        Vulnerability.status != VulnerabilityStatus.CLOSED.value
+    ).count()
+    medium = db.query(Vulnerability).filter(
+        Vulnerability.level == VulnerabilityLevel.MEDIUM.value,
+        Vulnerability.status != VulnerabilityStatus.CLOSED.value
+    ).count()
+    low = db.query(Vulnerability).filter(
+        Vulnerability.level == VulnerabilityLevel.LOW.value,
+        Vulnerability.status != VulnerabilityStatus.CLOSED.value
+    ).count()
+    info = db.query(Vulnerability).filter(
+        Vulnerability.level == VulnerabilityLevel.INFO.value,
+        Vulnerability.status != VulnerabilityStatus.CLOSED.value
+    ).count()
 
     return {
         "critical": critical,
@@ -180,19 +195,23 @@ async def get_asset_risk_distribution(
         )
         critical = db.query(Vulnerability).filter(
             vuln_filter,
-            Vulnerability.level == VulnerabilityLevel.CRITICAL.value
+            Vulnerability.level == VulnerabilityLevel.CRITICAL.value,
+            Vulnerability.status != VulnerabilityStatus.CLOSED.value
         ).count()
         high = db.query(Vulnerability).filter(
             vuln_filter,
-            Vulnerability.level == VulnerabilityLevel.HIGH.value
+            Vulnerability.level == VulnerabilityLevel.HIGH.value,
+            Vulnerability.status != VulnerabilityStatus.CLOSED.value
         ).count()
         medium = db.query(Vulnerability).filter(
             vuln_filter,
-            Vulnerability.level == VulnerabilityLevel.MEDIUM.value
+            Vulnerability.level == VulnerabilityLevel.MEDIUM.value,
+            Vulnerability.status != VulnerabilityStatus.CLOSED.value
         ).count()
         low = db.query(Vulnerability).filter(
             vuln_filter,
-            Vulnerability.level == VulnerabilityLevel.LOW.value
+            Vulnerability.level == VulnerabilityLevel.LOW.value,
+            Vulnerability.status != VulnerabilityStatus.CLOSED.value
         ).count()
 
         risk_score = critical * 10 + high * 5 + medium * 2 + low * 1
@@ -230,19 +249,23 @@ async def get_top_risk_assets(
         )
         critical = db.query(Vulnerability).filter(
             vuln_filter,
-            Vulnerability.level == VulnerabilityLevel.CRITICAL.value
+            Vulnerability.level == VulnerabilityLevel.CRITICAL.value,
+            Vulnerability.status != VulnerabilityStatus.CLOSED.value
         ).count()
         high = db.query(Vulnerability).filter(
             vuln_filter,
-            Vulnerability.level == VulnerabilityLevel.HIGH.value
+            Vulnerability.level == VulnerabilityLevel.HIGH.value,
+            Vulnerability.status != VulnerabilityStatus.CLOSED.value
         ).count()
         medium = db.query(Vulnerability).filter(
             vuln_filter,
-            Vulnerability.level == VulnerabilityLevel.MEDIUM.value
+            Vulnerability.level == VulnerabilityLevel.MEDIUM.value,
+            Vulnerability.status != VulnerabilityStatus.CLOSED.value
         ).count()
         low = db.query(Vulnerability).filter(
             vuln_filter,
-            Vulnerability.level == VulnerabilityLevel.LOW.value
+            Vulnerability.level == VulnerabilityLevel.LOW.value,
+            Vulnerability.status != VulnerabilityStatus.CLOSED.value
         ).count()
 
         risk_score = critical * 10 + high * 5 + medium * 2 + low * 1

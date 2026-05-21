@@ -59,12 +59,14 @@ async def list_assets(
     for asset in assets:
         # Calculate vuln stats from both FK and many-to-many
         vuln_query = db.query(Vulnerability.level, func.count(func.distinct(Vulnerability.id)).label('count')).filter(
-            (Vulnerability.asset_id == asset.id) |
-            (Vulnerability.id.in_(
-                db.query(vulnerability_assets.c.vulnerability_id).filter(
-                    vulnerability_assets.c.asset_id == asset.id
-                )
-            ))
+            (
+                (Vulnerability.asset_id == asset.id) |
+                (Vulnerability.id.in_(
+                    db.query(vulnerability_assets.c.vulnerability_id).filter(
+                        vulnerability_assets.c.asset_id == asset.id
+                    )
+                ))
+            ) & (Vulnerability.status != 'closed')
         ).group_by(Vulnerability.level)
         vuln_stats_data = vuln_query.all()
         
@@ -297,23 +299,28 @@ async def get_asset_statistics(
     total = db.query(Vulnerability).filter(vuln_filter).count()
     critical = db.query(Vulnerability).filter(
         vuln_filter,
-        Vulnerability.level == "critical"
+        Vulnerability.level == "critical",
+        Vulnerability.status != "closed"
     ).count()
     high = db.query(Vulnerability).filter(
         vuln_filter,
-        Vulnerability.level == "high"
+        Vulnerability.level == "high",
+        Vulnerability.status != "closed"
     ).count()
     medium = db.query(Vulnerability).filter(
         vuln_filter,
-        Vulnerability.level == "medium"
+        Vulnerability.level == "medium",
+        Vulnerability.status != "closed"
     ).count()
     low = db.query(Vulnerability).filter(
         vuln_filter,
-        Vulnerability.level == "low"
+        Vulnerability.level == "low",
+        Vulnerability.status != "closed"
     ).count()
     info = db.query(Vulnerability).filter(
         vuln_filter,
-        Vulnerability.level == "info"
+        Vulnerability.level == "info",
+        Vulnerability.status != "closed"
     ).count()
     open_count = db.query(Vulnerability).filter(
         vuln_filter,
