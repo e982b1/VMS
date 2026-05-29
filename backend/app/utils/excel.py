@@ -54,7 +54,7 @@ class ExcelImporter:
         wb = openpyxl.load_workbook(BytesIO(file_content))
         ws = wb.active
 
-        headers = [cell.value for cell in ws[1]]
+        headers = [str(cell.value).strip() if cell.value else '' for cell in ws[1]]
         data = []
 
         for row in ws.iter_rows(min_row=2, values_only=True):
@@ -63,6 +63,10 @@ class ExcelImporter:
             item = {}
             for header, value in zip(headers, row):
                 if header:
+                    # 清理列名并确保值类型正确
+                    header = header.strip()
+                    if value is not None and isinstance(value, str):
+                        value = value.strip()
                     item[header] = value
             data.append(item)
 
@@ -111,10 +115,10 @@ def create_asset_template() -> BytesIO:
 
 def create_vulnerability_template() -> BytesIO:
     exporter = ExcelExporter()
-    headers = ["漏洞标题", "描述", "CVE编号", "来源", "等级", "类型", "资产IP", "发现日期"]
+    headers = ["漏洞标题", "描述", "修复建议", "CVE 编号", "来源", "等级", "类型", "资产 IP", "发现日期"]
     data = [
-        ["SQL注入漏洞", "某参数存在SQL注入风险", "CVE-2024-0001", "代码审计", "high", "注入", "192.168.1.1", "2024-01-15"],
-        ["XSS跨站脚本", "用户输入未经过滤直接展示", "CVE-2024-0002", "渗透测试", "medium", "跨站脚本", "192.168.1.2", "2024-01-16"],
+        ["SQL 注入漏洞", "某参数存在 SQL 注入风险", "使用参数化查询或预编译语句", "CVE-2024-0001", "代码审计", "high", "注入", "192.168.1.1", "2024-01-15"],
+        ["XSS 跨站脚本", "用户输入未经过滤直接展示", "对用户输入进行 HTML 实体编码", "CVE-2024-0002", "渗透测试", "medium", "跨站脚本", "192.168.1.2", "2024-01-16"],
     ]
 
     exporter.add_sheet("漏洞导入模板", headers, data)
@@ -123,7 +127,7 @@ def create_vulnerability_template() -> BytesIO:
 
 def export_vulnerabilities_to_excel(vulnerabilities: List[Dict[str, Any]]) -> BytesIO:
     exporter = ExcelExporter()
-    headers = ["ID", "漏洞标题", "CVE编号", "来源", "等级", "类型", "状态", "资产IP", "发现者", "指派人", "发现日期", "创建时间"]
+    headers = ["ID", "漏洞标题", "CVE 编号", "来源", "等级", "类型", "状态", "修复建议", "资产 IP", "发现者", "指派人", "发现日期", "创建时间"]
     data = []
 
     for vuln in vulnerabilities:
@@ -135,6 +139,7 @@ def export_vulnerabilities_to_excel(vulnerabilities: List[Dict[str, Any]]) -> By
             vuln.get("level", ""),
             vuln.get("vuln_type", ""),
             vuln.get("status", ""),
+            vuln.get("solution", ""),
             vuln.get("asset_ip", ""),
             vuln.get("discoverer_username", ""),
             vuln.get("assignee_username", ""),

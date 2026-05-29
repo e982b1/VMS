@@ -12,6 +12,9 @@ from app.models.vulnerability import (
     VulnerabilityAttachment
 )
 from app.models.knowledge import Knowledge, KnowledgeCategory
+from app.models.scanner import Scanner, ScannerStatus, ScannerType, ScannerTask
+from app.models.notification import NotificationConfig
+from app.models.notification_internal import Notification, NotificationType
 
 __all__ = [
     "User",
@@ -28,4 +31,9 @@ __all__ = [
     "VulnerabilityAttachment",
     "Knowledge",
     "KnowledgeCategory",
+    "Scanner",
+    "ScannerStatus",
+    "ScannerType",
+    "ScannerTask",
+    "NotificationConfig",
 ]

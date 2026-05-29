@@ -33,6 +33,10 @@
           <el-icon><Setting /></el-icon>
           <span>数据字典</span>
         </el-menu-item>
+        <el-menu-item v-if="userStore.isAdmin" index="/admin/scanners">
+          <el-icon><Monitor /></el-icon>
+          <span>扫描器管理</span>
+        </el-menu-item>
         <el-menu-item v-if="userStore.isAdmin" index="/admin/users">
           <el-icon><User /></el-icon>
           <span>系统管理</span>
@@ -42,6 +46,7 @@
     <el-container>
       <el-header>
         <div class="header-right">
+          <NotificationBell />
           <el-dropdown @command="handleCommand">
             <span class="user-info">
               {{ userStore.user?.username }}
@@ -85,9 +90,10 @@
 import { ref, reactive } from 'vue'
 import { useUserStore } from '@/stores/user'
 import { useRouter } from 'vue-router'
-import { HomeFilled, Box, Warning, Document, DataAnalysis, Setting, User } from '@element-plus/icons-vue'
+import { HomeFilled, Box, Warning, Document, DataAnalysis, Setting, User, Monitor } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { authAPI } from '@/api'
+import NotificationBell from '@/components/NotificationBell.vue'
 
 const userStore = useUserStore()
 const router = useRouter()

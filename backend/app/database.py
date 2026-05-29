@@ -7,7 +7,8 @@ engine = create_engine(
     settings.DATABASE_URL,
     pool_pre_ping=True,
     pool_recycle=3600,
-    echo=settings.DEBUG
+    echo=settings.DEBUG,
+    connect_args={'charset': 'utf8mb4'}
 )
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)

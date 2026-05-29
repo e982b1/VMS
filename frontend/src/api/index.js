@@ -162,3 +162,31 @@ export const dictionaryAPI = {
   update: (id, data) => api.put(`/dictionaries/${id}`, data),
   delete: (id) => api.delete(`/dictionaries/${id}`)
 }
+
+export const scannerAPI = {
+  list: (params) => api.get('/scanners/', { params }),
+  get: (id) => api.get(`/scanners/${id}`),
+  create: (data) => api.post('/scanners/', data),
+  update: (id, data) => api.put(`/scanners/${id}`, data),
+  delete: (id) => api.delete(`/scanners/${id}`),
+  testConnection: (data) => api.post('/scanners/test-connection', data),
+  testConnectionById: (id) => api.post(`/scanners/${id}/test-connection`),
+  createScanTask: (id, data) => api.post(`/scanners/${id}/scan`, data),
+  createScanTaskEnhanced: (id, data) => api.post(`/scanners/${id}/scan-enhanced`, data),
+  listTasks: (id, params) => api.get(`/scanners/${id}/tasks`, { params }),
+  getTask: (id) => api.get(`/scanners/tasks/${id}`),
+  syncTaskStatus: (id) => api.get(`/scanners/tasks/${id}/sync-status`),
+  importVulns: (id) => api.post(`/scanners/tasks/${id}/import-vulns`),
+  getTaskVulns: (id, params) => api.get(`/scanners/tasks/${id}/vulns`, { params }),
+  pauseTask: (id) => api.post(`/scanners/tasks/${id}/pause`),
+  resumeTask: (id) => api.post(`/scanners/tasks/${id}/resume`),
+  stopTask: (id) => api.post(`/scanners/tasks/${id}/stop`),
+  deleteTask: (id) => api.delete(`/scanners/tasks/${id}`)
+}
+
+export const notificationAPI = {
+  getConfig: (configId) => api.get('/notifications/config', { params: { config_id: configId } }),
+  updateConfig: (configId, data) => api.put('/notifications/config', data, { params: { config_id: configId } }),
+  testEmail: (data) => api.post('/notifications/test-email', data),
+  testDingTalk: (data) => api.post('/notifications/test-dingtalk', data)
+}

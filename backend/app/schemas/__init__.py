@@ -40,6 +40,30 @@ from app.schemas.knowledge import (
     KnowledgeListResponse,
     KnowledgeSearchResponse
 )
+from app.schemas.scanner import (
+    ScannerBase,
+    ScannerCreate,
+    ScannerUpdate,
+    ScannerResponse,
+    ScannerListResponse,
+    ScannerTestConnectionRequest,
+    ScannerTestConnectionResponse,
+    ScannerTaskBase,
+    ScannerTaskCreate,
+    ScannerTaskUpdate,
+    ScannerTaskResponse,
+    ScannerTaskListResponse,
+)
+from app.schemas.notification import (
+    NotificationConfigBase,
+    NotificationConfigCreate,
+    NotificationConfigUpdate,
+    NotificationConfigResponse,
+    EmailTestRequest,
+    DingTalkTestRequest,
+    ScannerTaskCreateWithNotify,
+    ScannerTaskWithNotify,
+)
 
 __all__ = [
     "UserBase",
@@ -76,4 +100,24 @@ __all__ = [
     "KnowledgeBrief",
     "KnowledgeListResponse",
     "KnowledgeSearchResponse",
+    "ScannerBase",
+    "ScannerCreate",
+    "ScannerUpdate",
+    "ScannerResponse",
+    "ScannerListResponse",
+    "ScannerTestConnectionRequest",
+    "ScannerTestConnectionResponse",
+    "ScannerTaskBase",
+    "ScannerTaskCreate",
+    "ScannerTaskUpdate",
+    "ScannerTaskResponse",
+    "ScannerTaskListResponse",
+    "NotificationConfigBase",
+    "NotificationConfigCreate",
+    "NotificationConfigUpdate",
+    "NotificationConfigResponse",
+    "EmailTestRequest",
+    "DingTalkTestRequest",
+    "ScannerTaskCreateWithNotify",
+    "ScannerTaskWithNotify",
 ]

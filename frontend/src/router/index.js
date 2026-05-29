@@ -88,6 +88,33 @@ const routes = [
         name: 'Dictionaries',
         component: () => import('@/views/system/DictionaryList.vue'),
         meta: { requiresAdmin: true }
+      },
+      {
+        path: 'scanners',
+        name: 'Scanners',
+        component: () => import('@/views/scanner/ScannerList.vue'),
+        meta: { requiresAdmin: true }
+      },
+      {
+        path: 'scanners/create',
+        name: 'ScannerCreate',
+        component: () => import('@/views/scanner/ScannerCreate.vue')
+      },
+      {
+        path: 'scanners/:id',
+        name: 'ScannerDetail',
+        component: () => import('@/views/scanner/ScannerDetail.vue')
+      },
+      {
+        path: 'scanners/:id/tasks',
+        name: 'ScannerTasks',
+        component: () => import('@/views/scanner/ScannerTasks.vue')
+      },
+      {
+        path: 'notification-config',
+        name: 'NotificationConfig',
+        component: () => import('@/views/system/NotificationConfig.vue'),
+        meta: { requiresAdmin: true }
       }
     ]
   }

@@ -8,11 +8,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     pkg-config \
     && rm -rf /var/lib/apt/lists/*
 
-# 升级 pip
-RUN pip install --upgrade pip
+# 升级 pip 并配置国内镜像源
+RUN pip install --upgrade pip -i https://pypi.tuna.tsinghua.edu.cn/simple
+RUN pip config set global.index-url https://pypi.tuna.tsinghua.edu.cn/simple
 
 COPY requirements.txt .
-# 安装依赖（不使用镜像源避免哈希问题）
+# 安装依赖（使用国内镜像源）
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY . .

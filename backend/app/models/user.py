@@ -28,3 +28,4 @@ class User(Base):
     discovered_vulnerabilities = relationship("Vulnerability", back_populates="discoverer", foreign_keys="Vulnerability.discoverer_id")
     assigned_vulnerabilities = relationship("Vulnerability", back_populates="assignee", foreign_keys="Vulnerability.assignee_id")
     knowledge_articles = relationship("Knowledge", back_populates="author")
+    notifications = relationship("Notification", back_populates="user", cascade="all, delete-orphan")

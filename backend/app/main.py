@@ -9,7 +9,10 @@ from app.routers import (
     vulnerabilities_router,
     knowledge_router,
     statistics_router,
-    dictionaries_router
+    dictionaries_router,
+    scanners_router,
+    notifications_router,
+    notifications_internal_router
 )
 
 Base.metadata.create_all(bind=engine)
@@ -36,6 +39,9 @@ app.include_router(vulnerabilities_router)
 app.include_router(knowledge_router)
 app.include_router(statistics_router)
 app.include_router(dictionaries_router)
+app.include_router(scanners_router)
+app.include_router(notifications_router)
+app.include_router(notifications_internal_router)
 
 
 @app.get("/")

@@ -372,22 +372,31 @@ async def import_vulnerabilities_excel(
 
     content = await file.read()
     data = ExcelImporter.read_vulnerability_template(content)
+    
+    # 调试日志：打印读取到的数据
+    import logging
+    logger = logging.getLogger(__name__)
+    logger.info(f"Excel 读取到 {len(data)} 行数据")
+    if len(data) > 0:
+        logger.info(f"第一行数据：{data[0]}")
 
     created_count = 0
     for row in data:
+        # 提取资产 IP（支持多种列名）
         asset_id = None
-        asset_ip = row.get("资产IP", row.get("asset_ip", row.get("资产IP地址")))
+        asset_ip = row.get("资产 IP") or row.get("资产IP") or row.get("asset_ip") or row.get("资产 IP 地址")
         if asset_ip:
-            asset = db.query(Asset).filter(Asset.ip == asset_ip).first()
+            asset = db.query(Asset).filter(Asset.ip == asset_ip.strip() if isinstance(asset_ip, str) else asset_ip).first()
             if asset:
                 asset_id = asset.id
 
+        # 提取发现日期
         discovered_at = None
-        discovered_at_str = row.get("发现日期", row.get("discovered_at"))
+        discovered_at_str = row.get("发现日期") or row.get("discovered_at")
         if discovered_at_str:
             try:
                 if isinstance(discovered_at_str, str):
-                    discovered_at = datetime.strptime(discovered_at_str, "%Y-%m-%d").date()
+                    discovered_at = datetime.strptime(discovered_at_str.strip(), "%Y-%m-%d").date()
                 else:
                     discovered_at = discovered_at_str
             except:
@@ -395,13 +404,24 @@ async def import_vulnerabilities_excel(
         else:
             discovered_at = date.today()
 
+        # 提取 CVE 编号（支持多种列名）
+        cve_id = row.get("CVE 编号") or row.get("CVE 编号 ") or row.get("cve_id") or row.get("cve")
+        if cve_id and isinstance(cve_id, str):
+            cve_id = cve_id.strip()
+
+        # 提取修复建议
+        solution = row.get("修复建议") or row.get("修复建议 ") or row.get("solution") or row.get("修复方案")
+        if solution and isinstance(solution, str):
+            solution = solution.strip()
+
         vuln = Vulnerability(
-            title=row.get("漏洞标题", row.get("title", "")),
-            description=row.get("描述", row.get("description", "")),
-            cve_id=row.get("CVE编号", row.get("cve_id", "")),
-            source=row.get("来源", row.get("source", "")),
+            title=row.get("漏洞标题", "").strip() if isinstance(row.get("漏洞标题"), str) else row.get("漏洞标题", ""),
+            description=row.get("描述", "").strip() if isinstance(row.get("描述"), str) else row.get("描述", ""),
+            solution=solution,
+            cve_id=cve_id,
+            source=row.get("来源", "").strip() if isinstance(row.get("来源"), str) else row.get("来源", ""),
             level=row.get("等级", row.get("level", "medium")),
-            vuln_type=row.get("类型", row.get("vuln_type", "")),
+            vuln_type=row.get("类型", "").strip() if isinstance(row.get("类型"), str) else row.get("类型", ""),
             asset_id=asset_id,
             discovered_at=discovered_at,
             discoverer_id=current_user.id,
