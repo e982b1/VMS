@@ -79,20 +79,20 @@ class ExcelImporter:
 
 def export_assets_to_excel(assets: List[Dict[str, Any]]) -> BytesIO:
     exporter = ExcelExporter()
-    headers = ["ID", "IP地址", "操作系统", "数据库类型", "URL", "负责人", "部门", "应用系统", "技术栈", "端口/服务", "创建时间"]
+    headers = ["序号", "系统名称", "IP 地址", "URL", "部门", "负责人", "技术栈", "操作系统", "数据库类型", "端口/服务", "创建时间"]
     data = []
 
     for asset in assets:
         data.append([
-            asset.get("id"),
+            asset.get("idx", ""),
+            asset.get("app_system", ""),
             asset.get("ip", ""),
+            asset.get("url", ""),
+            asset.get("department", ""),
+            asset.get("owner_username", ""),
+            asset.get("tech_stack", ""),
             asset.get("os", ""),
             asset.get("db_type", ""),
-            asset.get("url", ""),
-            asset.get("owner_username", ""),
-            asset.get("department", ""),
-            asset.get("app_system", ""),
-            asset.get("tech_stack", ""),
             asset.get("port_service", ""),
             asset.get("created_at", ""),
         ])
@@ -103,10 +103,10 @@ def export_assets_to_excel(assets: List[Dict[str, Any]]) -> BytesIO:
 
 def create_asset_template() -> BytesIO:
     exporter = ExcelExporter()
-    headers = ["IP地址", "操作系统", "数据库类型", "URL", "部门", "应用系统", "技术栈", "端口/服务"]
+    headers = ["系统名称", "IP 地址", "URL", "部门", "负责人", "技术栈", "操作系统", "数据库类型", "端口/服务"]
     data = [
-        ["192.168.1.1", "Linux", "MySQL", "https://example.com", "技术部", "管理系统", "Vue + Spring Boot", "80/HTTP, 443/HTTPS"],
-        ["192.168.1.2", "Windows", "SQL Server", "", "运营部", "办公系统", "React + Django", "3306/MySQL"],
+        ["CRM 系统", "192.168.1.1", "https://crm.example.com", "技术部", "张三", "Vue + Spring Boot", "Linux", "MySQL", "80/HTTP, 443/HTTPS"],
+        ["OA 办公系统", "192.168.1.2;192.168.1.3", "https://oa.example.com", "运营部", "李四", "React + Django", "Windows", "SQL Server", "3306/MySQL, 8080/Tomcat"],
     ]
 
     exporter.add_sheet("资产导入模板", headers, data)

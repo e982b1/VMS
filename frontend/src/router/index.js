@@ -25,7 +25,7 @@ const routes = [
       {
         path: 'assets',
         name: 'Assets',
-        component: () => import('@/views/asset/AssetList.vue')
+        component: () => import('@/views/asset/SystemList.vue')
       },
       {
         path: 'assets/create',
@@ -36,6 +36,11 @@ const routes = [
         path: 'assets/:id',
         name: 'AssetDetail',
         component: () => import('@/views/asset/AssetDetail.vue')
+      },
+      {
+        path: 'assets/system-assets',
+        name: 'SystemAssets',
+        component: () => import('@/views/asset/SystemAssets.vue')
       },
       {
         path: 'vulnerabilities',

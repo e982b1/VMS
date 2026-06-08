@@ -82,7 +82,9 @@ export const assetAPI = {
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' }
   }),
   getStatistics: (id) => api.get(`/assets/${id}/statistics`),
-  getHistory: (id) => api.get(`/assets/${id}/history`)
+  getHistory: (id) => api.get(`/assets/${id}/history`),
+  listSystems: (params) => api.get('/assets/systems', { params }),
+  getSystemAssets: (systemName, params) => api.get(`/assets/systems/${encodeURIComponent(systemName)}/assets`, { params })
 }
 
 export const vulnerabilityAPI = {

@@ -9,7 +9,7 @@ class DataDictionaryBase(BaseModel):
     code: Optional[str] = Field(None, description="字典编码")
     description: Optional[str] = Field(None, description="描述")
     sort_order: int = Field(default=0, description="排序")
-    is_active: bool = Field(default=True, description="是否启用")
+    is_active: int = Field(default=1, description="是否启用")
 
 
 class DataDictionaryCreate(DataDictionaryBase):
@@ -17,11 +17,12 @@ class DataDictionaryCreate(DataDictionaryBase):
 
 
 class DataDictionaryUpdate(BaseModel):
+    category: Optional[str] = None
     name: Optional[str] = None
     code: Optional[str] = None
     description: Optional[str] = None
     sort_order: Optional[int] = None
-    is_active: Optional[bool] = None
+    is_active: Optional[int] = None
 
 
 class DataDictionaryResponse(DataDictionaryBase):

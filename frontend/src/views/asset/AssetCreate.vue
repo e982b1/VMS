@@ -4,8 +4,15 @@
 
     <el-card style="margin-top: 20px">
       <el-form :model="form" ref="formRef" label-width="100px">
-        <el-form-item label="IP地址">
-          <el-input v-model="form.ip" placeholder="请输入IP地址" />
+        <el-form-item label="系统名称" required>
+          <el-input v-model="form.app_system" placeholder="请输入应用系统名称" />
+        </el-form-item>
+        <el-form-item label="IP 地址" required>
+          <el-input v-model="form.ip" placeholder="请输入 IP 地址，多个 IP 用分号 (;) 分隔" />
+          <div class="form-tip">支持多个 IP 地址，使用分号 (;) 分隔，例如：192.168.1.1;192.168.1.2</div>
+        </el-form-item>
+        <el-form-item label="URL">
+          <el-input v-model="form.url" placeholder="如：https://example.com" />
         </el-form-item>
         <el-form-item label="操作系统">
           <el-select v-model="form.os" placeholder="请选择操作系统" filterable allow-create default-first-option style="width: 100%">
@@ -17,9 +24,6 @@
             <el-option v-for="item in dbTypes" :key="item.value" :label="item.label" :value="item.value" />
           </el-select>
         </el-form-item>
-        <el-form-item label="URL">
-          <el-input v-model="form.url" placeholder="如: https://example.com" />
-        </el-form-item>
         <el-form-item label="负责人">
           <el-select v-model="form.owner_id" placeholder="选择负责人" filterable style="width: 100%">
             <el-option v-for="user in users" :key="user.id" :label="user.username" :value="user.id" />
@@ -30,16 +34,13 @@
             <el-option v-for="item in departments" :key="item.value" :label="item.label" :value="item.value" />
           </el-select>
         </el-form-item>
-        <el-form-item label="应用系统">
-          <el-input v-model="form.app_system" placeholder="请输入应用系统名称" />
-        </el-form-item>
         <el-form-item label="技术栈">
           <el-select v-model="form.tech_stack" placeholder="请选择技术栈（可多选）" filterable allow-create default-first-option multiple style="width: 100%">
             <el-option v-for="item in techStacks" :key="item.value" :label="item.label" :value="item.value" />
           </el-select>
         </el-form-item>
         <el-form-item label="端口/服务">
-          <el-input v-model="form.port_service" type="textarea" :rows="3" placeholder="如: 80(HTTP), 443(HTTPS), 3306(MySQL)" />
+          <el-input v-model="form.port_service" type="textarea" :rows="3" placeholder="如：80(HTTP), 443(HTTPS), 3306(MySQL)" />
         </el-form-item>
         <el-form-item>
           <el-button type="primary" :loading="loading" @click="handleSubmit">保存</el-button>
@@ -66,13 +67,13 @@ const departments = ref([])
 const techStacks = ref([])
 
 const form = reactive({
+  app_system: '',
   ip: '',
   os: '',
   db_type: '',
   url: '',
   owner_id: null,
   department: '',
-  app_system: '',
   tech_stack: [],
   port_service: ''
 })
@@ -101,6 +102,12 @@ const loadDictionaries = async () => {
 const handleSubmit = async () => {
   loading.value = true
   try {
+    if (!form.app_system || !form.ip) {
+      ElMessage.warning('系统名称和 IP 地址为必填项')
+      loading.value = false
+      return
+    }
+    
     const submitData = {
       ...form,
       tech_stack: Array.isArray(form.tech_stack) ? form.tech_stack.join(',') : form.tech_stack
@@ -125,5 +132,11 @@ onMounted(() => {
 .asset-create {
   padding: 20px;
   max-width: 800px;
+}
+
+.form-tip {
+  font-size: 12px;
+  color: #909399;
+  margin-top: 4px;
 }
 </style>

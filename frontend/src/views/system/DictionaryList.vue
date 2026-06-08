@@ -131,7 +131,7 @@ const formData = reactive({
   code: '',
   description: '',
   sort_order: 0,
-  is_active: true
+  is_active: 1
 })
 
 onMounted(() => {
@@ -171,7 +171,7 @@ const showAddDialog = () => {
     code: '',
     description: '',
     sort_order: 0,
-    is_active: true
+    is_active: 1
   })
   dialogVisible.value = true
 }
@@ -179,6 +179,7 @@ const showAddDialog = () => {
 const showEditDialog = (row) => {
   isEdit.value = true
   Object.assign(formData, {
+    id: row.id,
     category: row.category,
     name: row.name,
     code: row.code,
@@ -195,8 +196,12 @@ const handleSubmit = async () => {
     if (!valid) return
     submitting.value = true
     try {
+      const submitData = {
+        ...formData,
+        is_active: formData.is_active ? 1 : 0
+      }
       if (isEdit.value) {
-        await dictionaryAPI.update(formData.category, formData.name, formData)
+        await dictionaryAPI.update(formData.id, submitData)
         ElMessage.success('更新成功')
       } else {
         await dictionaryAPI.create(formData)

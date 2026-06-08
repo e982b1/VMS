@@ -11,7 +11,8 @@ from app.models.asset_history import AssetHistory
 from app.models.vulnerability import Vulnerability, vulnerability_assets
 from app.schemas.asset import (
     AssetCreate, AssetUpdate, AssetResponse,
-    AssetHistoryResponse, AssetStatistics
+    AssetHistoryResponse, AssetStatistics,
+    SystemResponse, SystemAssetResponse
 )
 from app.utils.security import get_current_user, require_roles
 from app.utils.excel import export_assets_to_excel, ExcelImporter, create_asset_template
@@ -96,14 +97,15 @@ async def export_assets(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    query = db.query(Asset).options(joinedload(Asset.owner))
+    query = db.query(Asset).options(joinedload(Asset.owner)).order_by(Asset.app_system, Asset.id)
     if current_user.role == UserRole.DEVELOPER.value:
         query = query.filter(Asset.owner_id == current_user.id)
 
     assets = query.all()
     data = []
-    for asset in assets:
+    for idx, asset in enumerate(assets, 1):
         data.append({
+            "idx": idx,
             "id": asset.id,
             "ip": asset.ip,
             "os": asset.os,
@@ -134,6 +136,179 @@ async def download_asset_template(
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": "attachment; filename=asset_template.xlsx"}
     )
+
+
+# Fixed: route order, SQL query, vuln_stats
+@router.get("/systems", response_model=List[SystemResponse])
+async def list_systems(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=1000),
+    keyword: Optional[str] = None,
+    department: Optional[str] = None,
+    owner_id: Optional[int] = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    """按应用系统分组展示资产信息，包含漏洞统计"""
+    from sqlalchemy import func, distinct
+    
+    query = db.query(
+        Asset.app_system,
+        Asset.department,
+        Asset.owner_id,
+        Asset.tech_stack,
+        func.count(distinct(Asset.id)).label('total_assets')
+    ).filter(
+        Asset.app_system.isnot(None),
+        Asset.app_system != ''
+    )
+    
+    if keyword:
+        query = query.filter(
+            (Asset.app_system.contains(keyword)) |
+            (Asset.department.contains(keyword))
+        )
+    if department:
+        query = query.filter(Asset.department == department)
+    if owner_id:
+        query = query.filter(Asset.owner_id == owner_id)
+    if current_user.role == UserRole.DEVELOPER.value:
+        query = query.filter(Asset.owner_id == current_user.id)
+    
+    query = query.group_by(Asset.app_system, Asset.department, Asset.owner_id, Asset.tech_stack)
+    
+    systems_data = query.all()
+    
+    result = []
+    for sys_data in systems_data:
+        if not sys_data.app_system:
+            continue
+            
+        app_system = sys_data.app_system
+        
+        owner = None
+        if sys_data.owner_id:
+            owner = db.query(User).filter(User.id == sys_data.owner_id).first()
+        
+        asset_ids_query = db.query(Asset.id).filter(Asset.app_system == app_system)
+        asset_ids = [a[0] for a in asset_ids_query.all()]
+        
+        if asset_ids:
+            vuln_ids_from_fk = db.query(Vulnerability.id).filter(
+                Vulnerability.asset_id.in_(asset_ids)
+            ).all()
+            
+            vuln_ids_from_m2m = db.query(vulnerability_assets.c.vulnerability_id).filter(
+                vulnerability_assets.c.asset_id.in_(asset_ids)
+            ).all()
+            
+            all_vuln_ids = set()
+            all_vuln_ids.update([v[0] for v in vuln_ids_from_fk])
+            all_vuln_ids.update([v[0] for v in vuln_ids_from_m2m])
+            
+            total_vulns = len(all_vuln_ids)
+            
+            if all_vuln_ids:
+                vulns_query = db.query(Vulnerability.level, Vulnerability.status).filter(
+                    Vulnerability.id.in_(list(all_vuln_ids))
+                )
+                vulns = vulns_query.all()
+                
+                critical_vulns = sum(1 for v in vulns if v[0] == 'critical' and v[1] != 'closed')
+                high_vulns = sum(1 for v in vulns if v[0] == 'high' and v[1] != 'closed')
+                medium_vulns = sum(1 for v in vulns if v[0] == 'medium' and v[1] != 'closed')
+                low_vulns = sum(1 for v in vulns if v[0] == 'low' and v[1] != 'closed')
+                info_vulns = sum(1 for v in vulns if v[0] == 'info' and v[1] != 'closed')
+            else:
+                critical_vulns = high_vulns = medium_vulns = low_vulns = info_vulns = 0
+        else:
+            total_vulns = critical_vulns = high_vulns = medium_vulns = low_vulns = info_vulns = 0
+        
+        system_response = SystemResponse(
+            id=hash(app_system) % 100000,
+            app_system=app_system,
+            department=sys_data.department,
+            owner_id=sys_data.owner_id,
+            owner=owner,
+            tech_stack=sys_data.tech_stack,
+            total_assets=sys_data.total_assets,
+            total_vulns=total_vulns,
+            critical_vulns=critical_vulns,
+            high_vulns=high_vulns,
+            medium_vulns=medium_vulns,
+            low_vulns=low_vulns,
+            info_vulns=info_vulns
+        )
+        result.append(system_response)
+    
+    return result
+
+
+@router.get("/systems/{system_name}/assets", response_model=List[SystemAssetResponse])
+async def get_system_assets(
+    system_name: str,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(100, ge=1, le=1000),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    """获取指定应用系统下的所有资产清单"""
+    query = db.query(Asset).filter(Asset.app_system == system_name)
+    
+    if current_user.role == UserRole.DEVELOPER.value:
+        query = query.filter(Asset.owner_id == current_user.id)
+    
+    assets = query.offset((page - 1) * page_size).limit(page_size).all()
+    
+    result = []
+    for asset in assets:
+        asset_id = asset.id
+        
+        vuln_ids = set()
+        
+        if asset_id:
+            fk_vulns = db.query(Vulnerability.id).filter(Vulnerability.asset_id == asset_id).all()
+            vuln_ids.update([v[0] for v in fk_vulns])
+        
+        if asset_id:
+            m2m_vulns = db.query(vulnerability_assets.c.vulnerability_id).filter(
+                vulnerability_assets.c.asset_id == asset_id
+            ).all()
+            vuln_ids.update([v[0] for v in m2m_vulns])
+        
+        total = len(vuln_ids)
+        
+        stats = {'critical': 0, 'high': 0, 'medium': 0, 'low': 0, 'info': 0, 'total': 0}
+        if vuln_ids:
+            vulns = db.query(Vulnerability.level, Vulnerability.status).filter(
+                Vulnerability.id.in_(list(vuln_ids))
+            ).all()
+            stats = {
+                'critical': sum(1 for v in vulns if v.level == 'critical' and v.status != 'closed'),
+                'high': sum(1 for v in vulns if v.level == 'high' and v.status != 'closed'),
+                'medium': sum(1 for v in vulns if v.level == 'medium' and v.status != 'closed'),
+                'low': sum(1 for v in vulns if v.level == 'low' and v.status != 'closed'),
+                'info': sum(1 for v in vulns if v.level == 'info' and v.status != 'closed'),
+                'total': total
+            }
+        
+        result.append(SystemAssetResponse(
+            id=asset.id,
+            ip=asset.ip,
+            os=asset.os,
+            db_type=asset.db_type,
+            url=asset.url,
+            department=asset.department,
+            app_system=asset.app_system,
+            tech_stack=asset.tech_stack,
+            port_service=asset.port_service,
+            created_at=asset.created_at,
+            updated_at=asset.updated_at,
+            owner=None,
+            vuln_stats=stats
+        ))
+    
+    return result
 
 
 @router.get("/{asset_id}", response_model=AssetResponse)
@@ -252,20 +427,52 @@ async def import_assets(
     data = ExcelImporter.read_asset_template(content)
 
     created_count = 0
+    user_cache = {}
+    
     for row in data:
         try:
-            asset = Asset(
-                ip=row.get("IP地址", row.get("IP")),
-                os=row.get("操作系统", row.get("OS")),
-                db_type=row.get("数据库类型", row.get("DB_TYPE")),
-                url=row.get("URL"),
-                department=row.get("部门", row.get("DEPARTMENT")),
-                app_system=row.get("应用系统", row.get("APP_SYSTEM")),
-                tech_stack=row.get("技术栈", row.get("TECH_STACK")),
-                port_service=row.get("端口/服务", row.get("PORT_SERVICE"))
-            )
-            db.add(asset)
-            created_count += 1
+            app_system = row.get("系统名称", "")
+            ip_str = row.get("IP 地址", row.get("IP", ""))
+            
+            if not app_system and not ip_str:
+                continue
+            
+            ips = [ip.strip() for ip in ip_str.replace(';', ',').split(',') if ip.strip()]
+            
+            owner_username = row.get("负责人", "")
+            owner_id = None
+            if owner_username:
+                if owner_username not in user_cache:
+                    user = db.query(User).filter(User.username == owner_username).first()
+                    user_cache[owner_username] = user.id if user else None
+                owner_id = user_cache[owner_username]
+            
+            base_data = {
+                "os": row.get("操作系统", ""),
+                "db_type": row.get("数据库类型", ""),
+                "url": row.get("URL", ""),
+                "department": row.get("部门", ""),
+                "app_system": app_system,
+                "tech_stack": row.get("技术栈", ""),
+                "port_service": row.get("端口/服务", ""),
+                "owner_id": owner_id
+            }
+            
+            if not ips:
+                asset = Asset(
+                    ip="",
+                    **base_data
+                )
+                db.add(asset)
+                created_count += 1
+            else:
+                for ip in ips:
+                    asset = Asset(
+                        ip=ip,
+                        **base_data
+                    )
+                    db.add(asset)
+                    created_count += 1
         except Exception:
             continue
 

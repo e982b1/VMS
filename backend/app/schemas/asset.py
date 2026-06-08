@@ -65,3 +65,33 @@ class AssetStatistics(BaseModel):
     info_count: int
     open_count: int
     closed_count: int
+
+
+class SystemResponse(BaseModel):
+    id: int
+    app_system: str
+    department: Optional[str] = None
+    owner_id: Optional[int] = None
+    owner: Optional[UserBrief] = None
+    tech_stack: Optional[str] = None
+    total_assets: int = 0
+    total_vulns: int = 0
+    critical_vulns: int = 0
+    high_vulns: int = 0
+    medium_vulns: int = 0
+    low_vulns: int = 0
+    info_vulns: int = 0
+
+    class Config:
+        from_attributes = True
+
+
+class SystemAssetResponse(AssetBase):
+    id: int
+    created_at: datetime
+    updated_at: datetime
+    owner: Optional[UserBrief] = None
+    vuln_stats: Optional[Dict[str, Any]] = None
+
+    class Config:
+        from_attributes = True
