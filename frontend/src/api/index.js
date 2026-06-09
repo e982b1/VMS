@@ -153,7 +153,8 @@ export const statisticsAPI = {
   getDevelopers: () => api.get('/statistics/developers'),
   getDepartments: () => api.get('/statistics/departments'),
   getAssetRisk: () => api.get('/statistics/assets/risk'),
-  getTopRiskAssets: (limit) => api.get('/statistics/assets/top-risk', { params: { limit } })
+  getTopRiskAssets: (limit) => api.get('/statistics/assets/top-risk', { params: { limit } }),
+  getVulnerabilityTypes: () => api.get('/statistics/vulnerability-types')
 }
 
 export const dictionaryAPI = {

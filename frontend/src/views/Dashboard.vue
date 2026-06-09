@@ -77,16 +77,20 @@
       <el-col :span="12">
         <el-card>
           <template #header>
-            <span>开发人员排行榜</span>
+            <span>漏洞类型排行榜</span>
           </template>
-          <el-table :data="developerStats" style="width: 100%">
+          <el-table :data="vulnTypeStats" style="width: 100%">
             <el-table-column type="index" label="排名" width="60" />
-            <el-table-column prop="username" label="姓名" />
-            <el-table-column prop="department" label="部门" />
-            <el-table-column prop="fixed_count" label="修复数" width="80" />
-            <el-table-column prop="pass_rate" label="通过率" width="80">
+            <el-table-column prop="type_label" label="漏洞类型" />
+            <el-table-column prop="total" label="总数" width="70" />
+            <el-table-column prop="open" label="待修复" width="80">
               <template #default="{ row }">
-                {{ row.pass_rate }}%
+                <el-tag type="warning" size="small">{{ row.open }}</el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column prop="closed" label="已修复" width="80">
+              <template #default="{ row }">
+                <el-tag type="success" size="small">{{ row.closed }}</el-tag>
               </template>
             </el-table-column>
           </el-table>
@@ -111,19 +115,19 @@ const stats = reactive({
 const riskDistribution = ref([])
 const trendData = ref([])
 const topRiskAssets = ref([])
-const developerStats = ref([])
+const vulnTypeStats = ref([])
 
 const riskChartRef = ref()
 const trendChartRef = ref()
 
 const loadData = async () => {
   try {
-    const [overview, risk, trend, topAssets, developers] = await Promise.all([
+    const [overview, risk, trend, topAssets, vulnTypes] = await Promise.all([
       statisticsAPI.getOverview(),
       statisticsAPI.getRiskDistribution(),
       statisticsAPI.getTrend(30),
       statisticsAPI.getTopRiskAssets(10),
-      statisticsAPI.getDevelopers()
+      statisticsAPI.getVulnerabilityTypes()
     ])
 
     Object.assign(stats, overview)
@@ -136,7 +140,7 @@ const loadData = async () => {
     ]
     trendData.value = trend.trend
     topRiskAssets.value = topAssets
-    developerStats.value = developers.slice(0, 10)
+    vulnTypeStats.value = vulnTypes.slice(0, 10)
 
     initCharts()
   } catch (error) {

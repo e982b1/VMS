@@ -1,12 +1,13 @@
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 from sqlalchemy import func, or_
-from typing import Optional
+from typing import Optional, List, Dict, Any
 from datetime import datetime, timedelta
 from app.database import get_db
 from app.models.user import User, UserRole
 from app.models.asset import Asset
 from app.models.vulnerability import Vulnerability, VulnerabilityStatus, VulnerabilityLevel, vulnerability_assets
+from app.models.dictionary import DataDictionary
 from app.utils.security import get_current_user, require_roles
 
 router = APIRouter(prefix="/api/statistics", tags=["统计分析"])
@@ -284,3 +285,77 @@ async def get_top_risk_assets(
 
     results.sort(key=lambda x: x["risk_score"], reverse=True)
     return results[:limit]
+
+
+@router.get("/vulnerability-types")
+async def get_vulnerability_type_stats(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    try:
+        vuln_types_dict = {}
+        dict_types = db.query(DataDictionary).filter(
+            DataDictionary.category == "vuln_type",
+            DataDictionary.is_active == 1
+        ).all()
+        
+        for dt in dict_types:
+            vuln_types_dict[dt.name] = dt
+
+        unique_vuln_types = db.query(Vulnerability.vuln_type).distinct().all()
+        unique_vuln_types = [v[0] for v in unique_vuln_types if v[0]]
+
+        results = []
+        for vuln_type_name in unique_vuln_types:
+            vtype = vuln_types_dict.get(vuln_type_name)
+            
+            total = db.query(Vulnerability).filter(
+                Vulnerability.vuln_type == vuln_type_name
+            ).count()
+
+            closed = db.query(Vulnerability).filter(
+                Vulnerability.vuln_type == vuln_type_name,
+                Vulnerability.status == VulnerabilityStatus.CLOSED.value
+            ).count()
+
+            critical = db.query(Vulnerability).filter(
+                Vulnerability.vuln_type == vuln_type_name,
+                Vulnerability.level == VulnerabilityLevel.CRITICAL.value,
+                Vulnerability.status != VulnerabilityStatus.CLOSED.value
+            ).count()
+
+            high = db.query(Vulnerability).filter(
+                Vulnerability.vuln_type == vuln_type_name,
+                Vulnerability.level == VulnerabilityLevel.HIGH.value,
+                Vulnerability.status != VulnerabilityStatus.CLOSED.value
+            ).count()
+
+            if vtype:
+                results.append({
+                    "type_id": vtype.id,
+                    "type_name": vtype.name,
+                    "type_label": vtype.description or vtype.name,
+                    "total": total,
+                    "closed": closed,
+                    "open": total - closed,
+                    "critical": critical,
+                    "high": high
+                })
+            else:
+                results.append({
+                    "type_id": None,
+                    "type_name": vuln_type_name,
+                    "type_label": vuln_type_name,
+                    "total": total,
+                    "closed": closed,
+                    "open": total - closed,
+                    "critical": critical,
+                    "high": high
+                })
+
+        results.sort(key=lambda x: x["total"], reverse=True)
+        return results
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        return {"error": str(e), "details": traceback.format_exc()}
