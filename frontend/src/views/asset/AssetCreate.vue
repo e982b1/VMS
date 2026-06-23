@@ -34,6 +34,13 @@
             <el-option v-for="item in departments" :key="item.value" :label="item.label" :value="item.value" />
           </el-select>
         </el-form-item>
+        <el-form-item label="系统类型">
+          <el-select v-model="form.system_type" placeholder="请选择系统类型" style="width: 100%">
+            <el-option label="内网系统" value="internal" />
+            <el-option label="互联网系统" value="internet" />
+            <el-option label="三方互联系统" value="third_party" />
+          </el-select>
+        </el-form-item>
         <el-form-item label="技术栈">
           <el-select v-model="form.tech_stack" placeholder="请选择技术栈（可多选）" filterable allow-create default-first-option multiple style="width: 100%">
             <el-option v-for="item in techStacks" :key="item.value" :label="item.label" :value="item.value" />
@@ -75,7 +82,8 @@ const form = reactive({
   owner_id: null,
   department: '',
   tech_stack: [],
-  port_service: ''
+  port_service: '',
+  system_type: 'internal'
 })
 
 const loadUsers = async () => {

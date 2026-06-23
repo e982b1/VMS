@@ -14,6 +14,7 @@ class AssetBase(BaseModel):
     app_system: Optional[str] = None
     tech_stack: Optional[str] = None
     port_service: Optional[str] = None
+    system_type: Optional[str] = "internal"
 
 
 class AssetCreate(AssetBase):
@@ -74,6 +75,7 @@ class SystemResponse(BaseModel):
     owner_id: Optional[int] = None
     owner: Optional[UserBrief] = None
     tech_stack: Optional[str] = None
+    system_type: Optional[str] = None
     total_assets: int = 0
     total_vulns: int = 0
     critical_vulns: int = 0

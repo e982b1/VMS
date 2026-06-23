@@ -79,7 +79,7 @@ class ExcelImporter:
 
 def export_assets_to_excel(assets: List[Dict[str, Any]]) -> BytesIO:
     exporter = ExcelExporter()
-    headers = ["序号", "系统名称", "IP 地址", "URL", "部门", "负责人", "技术栈", "操作系统", "数据库类型", "端口/服务", "创建时间"]
+    headers = ["序号", "系统名称", "IP 地址", "URL", "部门", "负责人", "技术栈", "操作系统", "数据库类型", "端口/服务", "系统类型", "创建时间"]
     data = []
 
     for asset in assets:
@@ -94,6 +94,7 @@ def export_assets_to_excel(assets: List[Dict[str, Any]]) -> BytesIO:
             asset.get("os", ""),
             asset.get("db_type", ""),
             asset.get("port_service", ""),
+            asset.get("system_type", ""),
             asset.get("created_at", ""),
         ])
 
@@ -103,10 +104,10 @@ def export_assets_to_excel(assets: List[Dict[str, Any]]) -> BytesIO:
 
 def create_asset_template() -> BytesIO:
     exporter = ExcelExporter()
-    headers = ["系统名称", "IP 地址", "URL", "部门", "负责人", "技术栈", "操作系统", "数据库类型", "端口/服务"]
+    headers = ["系统名称", "IP 地址", "URL", "部门", "负责人", "技术栈", "操作系统", "数据库类型", "端口/服务", "系统类型"]
     data = [
-        ["CRM 系统", "192.168.1.1", "https://crm.example.com", "技术部", "张三", "Vue + Spring Boot", "Linux", "MySQL", "80/HTTP, 443/HTTPS"],
-        ["OA 办公系统", "192.168.1.2;192.168.1.3", "https://oa.example.com", "运营部", "李四", "React + Django", "Windows", "SQL Server", "3306/MySQL, 8080/Tomcat"],
+        ["CRM 系统", "192.168.1.1", "https://crm.example.com", "技术部", "张三", "Vue + Spring Boot", "Linux", "MySQL", "80/HTTP, 443/HTTPS", "internal"],
+        ["OA 办公系统", "192.168.1.2;192.168.1.3", "https://oa.example.com", "运营部", "李四", "React + Django", "Windows", "SQL Server", "3306/MySQL, 8080/Tomcat", "internet"],
     ]
 
     exporter.add_sheet("资产导入模板", headers, data)

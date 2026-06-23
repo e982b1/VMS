@@ -84,7 +84,8 @@ export const assetAPI = {
   getStatistics: (id) => api.get(`/assets/${id}/statistics`),
   getHistory: (id) => api.get(`/assets/${id}/history`),
   listSystems: (params) => api.get('/assets/systems', { params }),
-  getSystemAssets: (systemName, params) => api.get(`/assets/systems/${encodeURIComponent(systemName)}/assets`, { params })
+  getSystemAssets: (systemName, params) => api.get(`/assets/systems/${encodeURIComponent(systemName)}/assets`, { params }),
+  deleteBySystem: (systemName) => api.delete(`/assets/system/${encodeURIComponent(systemName)}`)
 }
 
 export const vulnerabilityAPI = {

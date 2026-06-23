@@ -1,61 +1,86 @@
 <template>
   <el-container class="app-layout">
-    <el-aside width="200px">
-      <div class="logo">漏洞管理系统</div>
+    <el-aside :class="{ collapsed: isCollapse }">
+      <div class="logo" @click="isCollapse = !isCollapse">
+        <div class="logo-content">
+          <div class="logo-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+            </svg>
+          </div>
+          <span v-if="!isCollapse" class="logo-text">漏洞管理系统</span>
+        </div>
+      </div>
       <el-menu
         :default-active="$route.path"
+        :collapse="isCollapse"
         router
-        background-color="#304156"
-        text-color="#bfcbd9"
-        active-text-color="#409EFF"
       >
         <el-menu-item index="/admin/dashboard">
           <el-icon><HomeFilled /></el-icon>
-          <span>仪表盘</span>
+          <template #title>仪表盘</template>
         </el-menu-item>
         <el-menu-item index="/admin/assets">
           <el-icon><Box /></el-icon>
-          <span>资产管理</span>
+          <template #title>资产管理</template>
         </el-menu-item>
         <el-menu-item index="/admin/vulnerabilities">
           <el-icon><Warning /></el-icon>
-          <span>漏洞管理</span>
+          <template #title>漏洞管理</template>
         </el-menu-item>
         <el-menu-item index="/admin/knowledge">
           <el-icon><Document /></el-icon>
-          <span>知识库</span>
+          <template #title>知识库</template>
         </el-menu-item>
         <el-menu-item index="/admin/statistics">
           <el-icon><DataAnalysis /></el-icon>
-          <span>统计分析</span>
-        </el-menu-item>
-        <el-menu-item v-if="userStore.isAdmin" index="/admin/dictionaries">
-          <el-icon><Setting /></el-icon>
-          <span>数据字典</span>
+          <template #title>统计分析</template>
         </el-menu-item>
         <el-menu-item v-if="userStore.isAdmin" index="/admin/scanners">
           <el-icon><Monitor /></el-icon>
-          <span>扫描器管理</span>
+          <template #title>扫描器管理</template>
         </el-menu-item>
-        <el-menu-item v-if="userStore.isAdmin" index="/admin/users">
-          <el-icon><User /></el-icon>
-          <span>系统管理</span>
-        </el-menu-item>
+        <el-sub-menu v-if="userStore.isAdmin" index="/admin/system">
+          <template #title>
+            <el-icon><Setting /></el-icon>
+            <span>系统管理</span>
+          </template>
+          <el-menu-item index="/admin/users">
+            <el-icon><User /></el-icon>
+            <template #title>用户管理</template>
+          </el-menu-item>
+          <el-menu-item index="/admin/dictionaries">
+            <el-icon><Document /></el-icon>
+            <template #title>数据字典</template>
+          </el-menu-item>
+        </el-sub-menu>
       </el-menu>
     </el-aside>
     <el-container>
       <el-header>
+        <div class="header-left">
+          <el-breadcrumb separator="/">
+            <el-breadcrumb-item :to="{ path: '/admin/dashboard' }">首页</el-breadcrumb-item>
+            <el-breadcrumb-item v-for="item in breadcrumbs" :key="item.path">{{ item.name }}</el-breadcrumb-item>
+          </el-breadcrumb>
+        </div>
         <div class="header-right">
           <NotificationBell />
           <el-dropdown @command="handleCommand">
             <span class="user-info">
-              {{ userStore.user?.username }}
-              <el-tag size="small" type="info">{{ userStore.user?.role === 'admin' ? '管理员' : userStore.user?.role === 'security' ? '安全人员' : '开发人员' }}</el-tag>
+              <el-avatar :size="32" class="user-avatar">{{ userStore.user?.username?.charAt(0)?.toUpperCase() }}</el-avatar>
+              <span class="username">{{ userStore.user?.username }}</span>
+              <el-tag size="small" :type="roleTagType">{{ roleText }}</el-tag>
+              <el-icon><ArrowDown /></el-icon>
             </span>
             <template #dropdown>
               <el-dropdown-menu>
-                <el-dropdown-item command="changePassword">修改密码</el-dropdown-item>
-                <el-dropdown-item command="logout">退出登录</el-dropdown-item>
+                <el-dropdown-item command="changePassword">
+                  <el-icon><Key /></el-icon>修改密码
+                </el-dropdown-item>
+                <el-dropdown-item command="logout" divided>
+                  <el-icon><SwitchButton /></el-icon>退出登录
+                </el-dropdown-item>
               </el-dropdown-menu>
             </template>
           </el-dropdown>
@@ -87,16 +112,39 @@
 </template>
 
 <script setup>
-import { ref, reactive } from 'vue'
+import { ref, reactive, computed } from 'vue'
+import { useRoute } from 'vue-router'
 import { useUserStore } from '@/stores/user'
 import { useRouter } from 'vue-router'
-import { HomeFilled, Box, Warning, Document, DataAnalysis, Setting, User, Monitor } from '@element-plus/icons-vue'
-import { ElMessage } from 'element-plus'
+import { HomeFilled, Box, Warning, Document, DataAnalysis, Setting, User, Monitor, Fold, ArrowDown, Key, SwitchButton } from '@element-plus/icons-vue'
+import { ElMessage, ElIcon } from 'element-plus'
 import { authAPI } from '@/api'
 import NotificationBell from '@/components/NotificationBell.vue'
 
+const route = useRoute()
 const userStore = useUserStore()
 const router = useRouter()
+
+const isCollapse = ref(false)
+
+const breadcrumbs = computed(() => {
+  const matched = route.matched.filter(item => item.meta?.title)
+  return matched.map(item => ({ path: item.path, name: item.meta.title }))
+})
+
+const roleText = computed(() => {
+  const role = userStore.user?.role
+  if (role === 'admin') return '管理员'
+  if (role === 'security') return '安全人员'
+  return '开发人员'
+})
+
+const roleTagType = computed(() => {
+  const role = userStore.user?.role
+  if (role === 'admin') return 'danger'
+  if (role === 'security') return 'warning'
+  return 'info'
+})
 
 const changePwdVisible = ref(false)
 const pwdFormRef = ref()
@@ -165,38 +213,196 @@ const handleChangePassword = async () => {
 }
 
 .el-aside {
-  background-color: #304156;
+  background: linear-gradient(180deg, #1e293b 0%, #0f172a 100%);
+  width: 220px !important;
+  min-width: 220px !important;
+  max-width: 220px !important;
+  transition: width 0.3s cubic-bezier(0.4, 0, 0.2, 1) !important;
+  overflow: hidden;
+  box-shadow: 2px 0 8px rgba(0, 0, 0, 0.1);
+}
+
+.el-aside.collapsed {
+  width: 64px !important;
+  min-width: 64px !important;
+  max-width: 64px !important;
 }
 
 .logo {
-  height: 60px;
-  line-height: 60px;
-  text-align: center;
-  color: #fff;
-  font-size: 18px;
-  font-weight: bold;
+  height: 64px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  transition: background-color 0.2s ease;
+}
+
+.logo:hover {
+  background-color: rgba(255, 255, 255, 0.05);
+}
+
+.logo-content {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 16px;
+}
+
+.logo-icon {
+  width: 32px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #4facfe;
+  flex-shrink: 0;
+}
+
+.logo-icon svg {
+  width: 24px;
+  height: 24px;
+}
+
+.logo-text {
+  color: #f1f5f9;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  white-space: nowrap;
 }
 
 .el-menu {
   border: none;
+  background: transparent;
+  padding: 8px;
+  --el-menu-text-color: #e2e8f0;
+  --el-menu-bg-color: transparent;
+  --el-menu-hover-bg-color: rgba(99, 102, 241, 0.15);
+  --el-menu-active-color: #6366f1;
+}
+
+:deep(.el-menu-item),
+:deep(.el-sub-menu__title) {
+  border-radius: 8px;
+  margin-bottom: 4px;
+  transition: all 0.2s ease;
+  color: #e2e8f0;
+}
+
+:deep(.el-menu-item:hover),
+:deep(.el-sub-menu__title:hover) {
+  background-color: rgba(99, 102, 241, 0.15) !important;
+  color: #ffffff !important;
+}
+
+:deep(.el-menu-item.is-active) {
+  background: linear-gradient(90deg, rgba(99, 102, 241, 0.3) 0%, rgba(139, 92, 246, 0.15) 100%) !important;
+  color: #ffffff !important;
+  font-weight: 600;
+}
+
+:deep(.el-menu-item.is-active::before) {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 3px;
+  height: 60%;
+  background: linear-gradient(180deg, #6366f1 0%, #8b5cf6 100%);
+  border-radius: 0 2px 2px 0;
+}
+
+:deep(.el-menu-item),
+:deep(.el-sub-menu__title) {
+  display: flex !important;
+  justify-content: flex-start !important;
+  align-items: center !important;
+  text-align: left !important;
+  padding-left: 16px !important;
+}
+
+:deep(.el-menu-item .el-icon),
+:deep(.el-sub-menu__title .el-icon) {
+  margin-right: 10px !important;
+  font-size: 18px;
+}
+
+:deep(.el-menu--collapse) {
+  padding: 8px 4px;
+}
+
+:deep(.el-menu--collapse .el-menu-item) {
+  display: flex !important;
+  justify-content: center !important;
+  align-items: center !important;
+  padding-left: 0 !important;
+}
+
+:deep(.el-menu--collapse .el-menu-item .el-icon) {
+  margin: 0 !important;
+  display: flex !important;
+  font-size: 20px;
+}
+
+:deep(.el-menu--collapse .el-menu-item span),
+:deep(.el-menu--collapse .el-menu-item .el-menu-title) {
+  display: none !important;
 }
 
 .el-header {
-  background-color: #fff;
-  box-shadow: 0 1px 4px rgba(0, 21, 41, 0.08);
+  background: #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
   display: flex;
-  justify-content: flex-end;
+  justify-content: space-between;
   align-items: center;
+  padding: 0 24px;
+  border-bottom: 1px solid #f0f0f0;
+}
+
+.header-left {
+  flex: 1;
+}
+
+:deep(.el-breadcrumb__item:last-child .el-breadcrumb__inner) {
+  color: #303133;
+  font-weight: 500;
+}
+
+.header-right {
+  display: flex;
+  align-items: center;
+  gap: 16px;
 }
 
 .user-info {
   cursor: pointer;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  transition: background-color 0.2s ease;
+}
+
+.user-info:hover {
+  background-color: #f5f7fa;
+}
+
+.user-avatar {
+  background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);
+  color: #fff;
+  font-weight: 600;
+}
+
+.username {
+  color: #303133;
+  font-weight: 500;
 }
 
 .el-main {
-  background-color: #f0f2f5;
+  background-color: #f5f7fa;
+  padding: 20px;
 }
 </style>

@@ -1,7 +1,7 @@
 <template>
   <div class="user-list">
     <div class="toolbar">
-      <h2>系统管理</h2>
+      <h2>用户管理</h2>
       <div class="actions">
         <el-button type="primary" @click="handleCreate">新增用户</el-button>
       </div>

@@ -116,6 +116,7 @@ async def export_assets(
             "app_system": asset.app_system,
             "tech_stack": asset.tech_stack,
             "port_service": asset.port_service,
+            "system_type": asset.system_type or "internal",
             "created_at": asset.created_at,
         })
 
@@ -146,6 +147,7 @@ async def list_systems(
     keyword: Optional[str] = None,
     department: Optional[str] = None,
     owner_id: Optional[int] = None,
+    system_type: Optional[str] = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
@@ -157,6 +159,7 @@ async def list_systems(
         Asset.department,
         Asset.owner_id,
         Asset.tech_stack,
+        Asset.system_type,
         func.count(distinct(Asset.id)).label('total_assets')
     ).filter(
         Asset.app_system.isnot(None),
@@ -172,10 +175,12 @@ async def list_systems(
         query = query.filter(Asset.department == department)
     if owner_id:
         query = query.filter(Asset.owner_id == owner_id)
+    if system_type:
+        query = query.filter(Asset.system_type == system_type)
     if current_user.role == UserRole.DEVELOPER.value:
         query = query.filter(Asset.owner_id == current_user.id)
     
-    query = query.group_by(Asset.app_system, Asset.department, Asset.owner_id, Asset.tech_stack)
+    query = query.group_by(Asset.app_system, Asset.department, Asset.owner_id, Asset.tech_stack, Asset.system_type)
     
     systems_data = query.all()
     
@@ -231,6 +236,7 @@ async def list_systems(
             owner_id=sys_data.owner_id,
             owner=owner,
             tech_stack=sys_data.tech_stack,
+            system_type=sys_data.system_type,
             total_assets=sys_data.total_assets,
             total_vulns=total_vulns,
             critical_vulns=critical_vulns,
@@ -455,7 +461,8 @@ async def import_assets(
                 "app_system": app_system,
                 "tech_stack": row.get("技术栈", ""),
                 "port_service": row.get("端口/服务", ""),
-                "owner_id": owner_id
+                "owner_id": owner_id,
+                "system_type": row.get("系统类型", "internal") or "internal"
             }
             
             if not ips:
@@ -560,3 +567,23 @@ def _create_history(db: Session, asset_id: int, field_name: str, old_value, new_
     )
     db.add(history)
     db.commit()
+
+
+@router.delete("/system/{app_system}", status_code=status.HTTP_200_OK)
+async def delete_assets_by_system(
+    app_system: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles([UserRole.ADMIN.value]))
+):
+    """按系统名称删除所有相关资产"""
+    assets = db.query(Asset).filter(Asset.app_system == app_system).all()
+    if not assets:
+        raise HTTPException(status_code=404, detail=f"未找到系统 '{app_system}' 对应的资产")
+    
+    deleted_count = 0
+    for asset in assets:
+        db.delete(asset)
+        deleted_count += 1
+    
+    db.commit()
+    return {"message": f"成功删除系统 '{app_system}' 下的 {deleted_count} 个资产"}

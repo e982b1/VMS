@@ -18,7 +18,13 @@
         <el-descriptions-item label="负责人">{{ asset.owner?.username || '-' }}</el-descriptions-item>
         <el-descriptions-item label="部门">{{ asset.department || '-' }}</el-descriptions-item>
         <el-descriptions-item label="应用系统">{{ asset.app_system || '-' }}</el-descriptions-item>
-        <el-descriptions-item label="技术栈">
+        <el-descriptions-item label="系统类型">
+          <el-tag v-if="asset.system_type === 'internal'" type="success">内网系统</el-tag>
+          <el-tag v-else-if="asset.system_type === 'internet'" type="warning">互联网系统</el-tag>
+          <el-tag v-else-if="asset.system_type === 'third_party'" type="info">三方互联系统</el-tag>
+          <span v-else>-</span>
+        </el-descriptions-item>
+        <el-descriptions-item label="技术栈" :span="2">
           <template v-if="asset.tech_stack">
             <el-tag v-for="(tag, index) in asset.tech_stack.split(',').filter(t => t.trim())" :key="index" style="margin-right: 4px; margin-bottom: 4px">
               {{ tag.trim() }}

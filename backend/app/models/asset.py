@@ -14,9 +14,10 @@ class Asset(Base):
     url = Column(String(500))
     owner_id = Column(Integer, ForeignKey("users.id"))
     department = Column(String(100), index=True)
-    app_system = Column(String(100))
+    app_system = Column(String(100), index=True)
     tech_stack = Column(String(200))
     port_service = Column(Text)
+    system_type = Column(String(50), default="internal", index=True)
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
