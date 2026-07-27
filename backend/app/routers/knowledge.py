@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, status, Query, Form
+from fastapi import APIRouter, Depends, HTTPException, status, Query, Form, Request
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import or_
@@ -33,7 +33,7 @@ async def list_knowledge(
     total = query.count()
     articles = query.order_by(Knowledge.created_at.desc()).offset((page - 1) * page_size).limit(page_size).all()
 
-    return KnowledgeListResponse(total=total, items=[KnowledgeResponse.model_validate(k) for k in articles])
+    return KnowledgeListResponse(total=total, items=[KnowledgeResponse.from_orm(k) for k in articles])
 
 
 @router.get("/search", response_model=KnowledgeSearchResponse)
@@ -53,7 +53,7 @@ async def search_knowledge(
     total = query.count()
     articles = query.limit(50).all()
 
-    return KnowledgeSearchResponse(total=total, items=[KnowledgeResponse.model_validate(k) for k in articles], query=q)
+    return KnowledgeSearchResponse(total=total, items=[KnowledgeResponse.from_orm(k) for k in articles], query=q)
 
 
 @router.get("/recommend/{vuln_type}", response_model=List[KnowledgeResponse])
@@ -66,7 +66,7 @@ async def recommend_knowledge(
         Knowledge.related_types.contains(vuln_type)
     ).limit(10).all()
 
-    return [KnowledgeResponse.model_validate(k) for k in articles]
+    return [KnowledgeResponse.from_orm(k) for k in articles]
 
 
 @router.get("/categories", response_model=List[KnowledgeCategoryResponse])
@@ -77,7 +77,7 @@ async def list_categories(
     categories = db.query(KnowledgeCategory).filter(
         KnowledgeCategory.parent_id == None
     ).all()
-    return [KnowledgeCategoryResponse.model_validate(c) for c in categories]
+    return [KnowledgeCategoryResponse.from_orm(c) for c in categories]
 
 
 @router.get("/{knowledge_id}", response_model=KnowledgeResponse)
@@ -107,7 +107,7 @@ async def get_knowledge(
                     "file_size": stat.st_size
                 })
     
-    result = KnowledgeResponse.model_validate(article)
+    result = KnowledgeResponse.from_orm(article)
     result.attachments = attachments
     return result
 
@@ -119,13 +119,13 @@ async def create_knowledge(
     current_user: User = Depends(require_roles([UserRole.ADMIN.value, UserRole.SECURITY.value]))
 ):
     article = Knowledge(
-        **knowledge_data.model_dump(exclude_unset=True),
+        **knowledge_data.dict(exclude_unset=True),
         author_id=current_user.id
     )
     db.add(article)
     db.commit()
     db.refresh(article)
-    return KnowledgeResponse.model_validate(article)
+    return KnowledgeResponse.from_orm(article)
 
 
 @router.put("/{knowledge_id}", response_model=KnowledgeResponse)
@@ -139,13 +139,13 @@ async def update_knowledge(
     if not article:
         raise HTTPException(status_code=404, detail="Knowledge not found")
 
-    update_data = knowledge_data.model_dump(exclude_unset=True)
+    update_data = knowledge_data.dict(exclude_unset=True)
     for field, new_value in update_data.items():
         setattr(article, field, new_value)
 
     db.commit()
     db.refresh(article)
-    return KnowledgeResponse.model_validate(article)
+    return KnowledgeResponse.from_orm(article)
 
 
 @router.delete("/{knowledge_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -164,28 +164,16 @@ async def delete_knowledge(
 
 @router.post("/batch-delete")
 async def batch_delete_knowledge(
-    ids: str = Form(..., description="逗号分隔的知识库文章 ID 列表"),
+    request: Request,
+    ids: str = Form(None, description="逗号分隔的知识库文章 ID 列表"),
     db: Session = Depends(get_db),
     current_user: User = Depends(require_roles([UserRole.ADMIN.value]))
 ):
     """批量删除知识库文章"""
-    id_list = [int(x.strip()) for x in ids.split(',') if x.strip().isdigit()]
-    if not id_list:
+    if not ids:
+        ids = request.query_params.get("ids")
+    if not ids:
         raise HTTPException(status_code=400, detail="无效的知识库 ID 列表")
-    
-    deleted_count = db.query(Knowledge).filter(Knowledge.id.in_(id_list)).delete(synchronize_session=False)
-    db.commit()
-    
-    return {"message": f"Successfully deleted {deleted_count} articles"}
-
-
-@router.get("/batch-delete")
-async def batch_delete_knowledge_get(
-    ids: str = Query(..., description="逗号分隔的知识库文章 ID 列表"),
-    db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles([UserRole.ADMIN.value]))
-):
-    """批量删除知识库文章（GET 方式，用于前端调用）"""
     id_list = [int(x.strip()) for x in ids.split(',') if x.strip().isdigit()]
     if not id_list:
         raise HTTPException(status_code=400, detail="无效的知识库 ID 列表")
@@ -218,7 +206,7 @@ async def create_category(
     db.add(category)
     db.commit()
     db.refresh(category)
-    return KnowledgeCategoryResponse.model_validate(category)
+    return KnowledgeCategoryResponse.from_orm(category)
 
 
 @router.put("/categories/{category_id}", response_model=KnowledgeCategoryResponse)
@@ -247,7 +235,7 @@ async def update_category(
 
     db.commit()
     db.refresh(category)
-    return KnowledgeCategoryResponse.model_validate(category)
+    return KnowledgeCategoryResponse.from_orm(category)
 
 
 @router.delete("/categories/{category_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -283,14 +271,22 @@ async def download_knowledge_attachment(
     article = db.query(Knowledge).filter(Knowledge.id == knowledge_id).first()
     if not article:
         raise HTTPException(status_code=404, detail="Knowledge article not found")
-    
-    file_path = f"uploads/knowledge/{knowledge_id}/{filename}"
-    
+
+    safe_filename = os.path.basename(filename)
+    if not safe_filename or safe_filename != filename:
+        raise HTTPException(status_code=400, detail="Invalid filename")
+
+    file_path = os.path.abspath(f"uploads/knowledge/{knowledge_id}/{safe_filename}")
+    upload_dir = os.path.abspath(f"uploads/knowledge/{knowledge_id}")
+
+    if not os.path.commonpath([file_path, upload_dir]) == upload_dir:
+        raise HTTPException(status_code=400, detail="Invalid file path")
+
     if not os.path.exists(file_path):
         raise HTTPException(status_code=404, detail="File not found")
-    
+
     return FileResponse(
         path=file_path,
-        filename=filename,
+        filename=safe_filename,
         media_type="application/octet-stream"
     )

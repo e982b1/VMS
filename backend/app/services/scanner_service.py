@@ -1,8 +1,9 @@
 import httpx
 import base64
-from typing import Optional, Dict, Any, List
+from typing import Optional, Dict, Any, List, Union
 from datetime import datetime
 from app.config import settings
+from app.models.scanner import ScannerType
 
 
 class RSASClient:
@@ -112,12 +113,12 @@ class RSASClient:
         url = f"{self.base_url}/api/task/vul/create"
         
         params = {
-            "name": name,
-            "targets": targets
+            "tName": name,
+            "tTargets": targets
         }
         
         if template_id:
-            params["template_id"] = template_id
+            params["tTemplateId"] = template_id
         
         try:
             response = await self._client.post(
@@ -455,7 +456,18 @@ class RSASClient:
             }
 
 
-def create_scanner_client(scanner_ip: str, port: int, username: str, password: str) -> RSASClient:
+def create_scanner_client(
+    scanner_ip: str, 
+    port: int, 
+    username: str, 
+    password: str,
+    scanner_type: str = ScannerType.RSAS.value
+) -> Union[RSASClient, 'HIDSClient']:
     """创建扫描器客户端"""
     base_url = f"https://{scanner_ip}:{port}"
+    
+    if scanner_type == ScannerType.HIDS.value:
+        from app.services.hids_client import HIDSClient
+        return HIDSClient(base_url, username, password)
+    
     return RSASClient(base_url, username, password)

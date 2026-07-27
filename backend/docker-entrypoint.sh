@@ -39,6 +39,8 @@ echo "Running database migrations..."
 python migrate_file_type.py || echo "⚠ Warning: Migration failed (column may already be updated)"
 python migrate_converted_to_knowledge.py || echo "⚠ Warning: Migration failed (column may already exist)"
 python migrate_knowledge_source_vuln.py || echo "⚠ Warning: Migration failed (column may already exist)"
+python migrate_add_resolution.py || echo "⚠ Warning: Migration failed (column may already exist)"
+python migrate_add_affected_version.py || echo "⚠ Warning: Migration failed (column may already exist)"
 
 echo ""
 echo "========================================="

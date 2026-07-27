@@ -36,7 +36,7 @@ async def list_notifications(
     
     return NotificationListResponse(
         total=total,
-        items=[NotificationResponse.model_validate(n) for n in notifications]
+        items=[NotificationResponse.from_orm(n) for n in notifications]
     )
 
 

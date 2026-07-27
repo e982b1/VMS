@@ -2,7 +2,9 @@ from fastapi import APIRouter, Depends, HTTPException, status, Query, Background
 from sqlalchemy.orm import Session
 from typing import List, Optional
 from datetime import datetime
-from app.database import get_db
+import logging
+
+from app.database import get_db, SessionLocal
 from app.models.user import User, UserRole
 from app.models.scanner import Scanner, ScannerTask, ScannerStatus, ScannerType
 from app.models.notification import NotificationConfig
@@ -22,6 +24,8 @@ from app.services.scanner_service import create_scanner_client
 from app.services.notification_service import notification_service
 from app.services.vulnerability_service import VulnerabilityService
 from app.schemas.notification import ScannerTaskCreateWithNotify, ScannerTaskWithNotify
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/scanners", tags=["扫描器管理"])
 
@@ -52,9 +56,9 @@ async def list_scanners(
         query = query.filter(Scanner.status == scanner_status)
     
     total = query.count()
-    scanners = query.order_by(Scanner.created_at.desc()).all()
-    
-    return ScannerListResponse(total=total, items=[ScannerResponse.model_validate(s) for s in scanners])
+    scanners = query.order_by(Scanner.created_at.desc()).offset((page - 1) * page_size).limit(page_size).all()
+
+    return ScannerListResponse(total=total, items=[ScannerResponse.from_orm(s) for s in scanners])
 
 
 @router.get("/{scanner_id}", response_model=ScannerResponse)
@@ -68,7 +72,7 @@ async def get_scanner(
     if not scanner:
         raise HTTPException(status_code=404, detail="扫描器不存在")
     
-    return ScannerResponse.model_validate(scanner)
+    return ScannerResponse.from_orm(scanner)
 
 
 @router.post("/", response_model=ScannerResponse, status_code=status.HTTP_201_CREATED)
@@ -87,12 +91,12 @@ async def create_scanner(
     if existing:
         raise HTTPException(status_code=400, detail="该 IP 和端口的扫描器已存在")
     
-    scanner = Scanner(**scanner_data.model_dump())
+    scanner = Scanner(**scanner_data.dict())
     db.add(scanner)
     db.commit()
     db.refresh(scanner)
     
-    return ScannerResponse.model_validate(scanner)
+    return ScannerResponse.from_orm(scanner)
 
 
 @router.put("/{scanner_id}", response_model=ScannerResponse)
@@ -107,13 +111,13 @@ async def update_scanner(
     if not scanner:
         raise HTTPException(status_code=404, detail="扫描器不存在")
     
-    update_data = scanner_data.model_dump(exclude_unset=True)
+    update_data = scanner_data.dict(exclude_unset=True)
     for field, value in update_data.items():
         setattr(scanner, field, value)
     
     db.commit()
     db.refresh(scanner)
-    return ScannerResponse.model_validate(scanner)
+    return ScannerResponse.from_orm(scanner)
 
 
 @router.delete("/{scanner_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -146,7 +150,8 @@ async def test_scanner_connection(
         test_data.ip_address,
         test_data.port,
         test_data.username,
-        test_data.password
+        test_data.password,
+        test_data.scanner_type if hasattr(test_data, 'scanner_type') else ScannerType.RSAS.value
     ) as client:
         result = await client.test_connection()
         return ScannerTestConnectionResponse(**result)
@@ -167,7 +172,8 @@ async def test_scanner_connection_by_id(
         scanner.ip_address,
         scanner.port,
         scanner.username,
-        scanner.password
+        scanner.password,
+        scanner.scanner_type
     ) as client:
         result = await client.test_connection()
         
@@ -196,14 +202,16 @@ async def create_scan_task(
     if not scanner:
         raise HTTPException(status_code=404, detail="扫描器不存在")
     
-    # 测试连接
+    if scanner.scanner_type == ScannerType.HIDS.value:
+        raise HTTPException(status_code=400, detail="HIDS 系统不支持创建扫描任务，请使用导入漏洞功能")
+    
     async with create_scanner_client(
         scanner.ip_address,
         scanner.port,
         scanner.username,
-        scanner.password
+        scanner.password,
+        scanner.scanner_type
     ) as client:
-        # 创建扫描任务
         result = await client.create_vuln_task(
             name=task_data.task_name,
             targets=task_data.targets,
@@ -251,17 +259,18 @@ async def list_scanner_tasks(
         query = query.filter(ScannerTask.status == status_filter)
     
     total = query.count()
-    tasks = query.order_by(ScannerTask.created_at.desc()).all()
-    
+    tasks = query.order_by(ScannerTask.created_at.desc()).offset((page - 1) * page_size).limit(page_size).all()
+
     return ScannerTaskListResponse(
         total=total,
-        items=[ScannerTaskResponse.model_validate(t) for t in tasks]
+        items=[ScannerTaskResponse.from_orm(t) for t in tasks]
     )
 
 
 @router.get("/tasks/{task_id}", response_model=ScannerTaskResponse)
 async def get_scanner_task(
     task_id: int,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
@@ -270,7 +279,6 @@ async def get_scanner_task(
     if not task:
         raise HTTPException(status_code=404, detail="任务不存在")
     
-    # 如果任务正在运行，尝试从扫描器同步最新状态
     if task.status == "running" and task.scanner_task_id:
         scanner = db.query(Scanner).filter(Scanner.id == task.scanner_id).first()
         if scanner:
@@ -278,7 +286,8 @@ async def get_scanner_task(
                 scanner.ip_address,
                 scanner.port,
                 scanner.username,
-                scanner.password
+                scanner.password,
+                scanner.scanner_type
             ) as client:
                 result = await client.get_task_status(str(task.scanner_task_id))
                 if result["success"]:
@@ -294,14 +303,23 @@ async def get_scanner_task(
                         5: "paused",
                         8: "failed"
                     }
+                    old_status = task.status
                     task.status = status_map.get(scanner_status, task.status)
                     
-                    if task.status in ["completed", "failed"]:
+                    if task.status in ["completed", "failed"] and old_status == "running":
                         task.end_time = datetime.utcnow()
+
+                        if task.status == "completed" and task.vuln_import_status == "pending":
+                            background_tasks.add_task(_auto_import_vulns, task.id)
+
+                        if task.notify_enabled:
+                            background_tasks.add_task(
+                                _send_scan_notification, task.id, current_user.id
+                            )
                     
                     db.commit()
     
-    return ScannerTaskResponse.model_validate(task)
+    return ScannerTaskResponse.from_orm(task)
 
 
 @router.post("/tasks/{task_id}/pause")
@@ -326,7 +344,8 @@ async def pause_scanner_task(
         scanner.ip_address,
         scanner.port,
         scanner.username,
-        scanner.password
+        scanner.password,
+        scanner.scanner_type
     ) as client:
         result = await client.pause_task(str(task.scanner_task_id))
         
@@ -360,7 +379,8 @@ async def resume_scanner_task(
         scanner.ip_address,
         scanner.port,
         scanner.username,
-        scanner.password
+        scanner.password,
+        scanner.scanner_type
     ) as client:
         result = await client.resume_task(str(task.scanner_task_id))
         
@@ -394,7 +414,8 @@ async def stop_scanner_task(
         scanner.ip_address,
         scanner.port,
         scanner.username,
-        scanner.password
+        scanner.password,
+        scanner.scanner_type
     ) as client:
         result = await client.stop_task(str(task.scanner_task_id))
         
@@ -418,7 +439,6 @@ async def delete_scanner_task(
     if not task:
         raise HTTPException(status_code=404, detail="任务不存在")
     
-    # 如果任务在扫描器上存在，尝试删除
     if task.scanner_task_id:
         scanner = db.query(Scanner).filter(Scanner.id == task.scanner_id).first()
         if scanner:
@@ -426,7 +446,8 @@ async def delete_scanner_task(
                 scanner.ip_address,
                 scanner.port,
                 scanner.username,
-                scanner.password
+                scanner.password,
+                scanner.scanner_type
             ) as client:
                 await client.delete_task(str(task.scanner_task_id))
     
@@ -446,11 +467,15 @@ async def create_scan_task_enhanced(
     if not scanner:
         raise HTTPException(status_code=404, detail="扫描器不存在")
     
+    if scanner.scanner_type == ScannerType.HIDS.value:
+        raise HTTPException(status_code=400, detail="HIDS 系统不支持创建扫描任务，请使用导入漏洞功能")
+    
     async with create_scanner_client(
         scanner.ip_address,
         scanner.port,
         scanner.username,
-        scanner.password
+        scanner.password,
+        scanner.scanner_type
     ) as client:
         result = await client.create_vuln_task(
             name=task_data.task_name,
@@ -498,9 +523,6 @@ async def import_vulns_from_task(
     if not task:
         raise HTTPException(status_code=404, detail="任务不存在")
     
-    if task.status != "completed":
-        raise HTTPException(status_code=400, detail="任务未完成，无法导入漏洞")
-    
     scanner = db.query(Scanner).filter(Scanner.id == task.scanner_id).first()
     if not scanner:
         raise HTTPException(status_code=404, detail="扫描器不存在")
@@ -509,16 +531,26 @@ async def import_vulns_from_task(
         scanner.ip_address,
         scanner.port,
         scanner.username,
-        scanner.password
+        scanner.password,
+        scanner.scanner_type
     ) as client:
-        result = await client.get_task_vul_list(str(task.scanner_task_id))
+        if scanner.scanner_type == ScannerType.HIDS.value:
+            result = await client.get_vulnerabilities()
+        else:
+            if task.status != "completed":
+                raise HTTPException(status_code=400, detail="任务未完成，无法导入漏洞")
+            if not task.scanner_task_id:
+                raise HTTPException(status_code=400, detail="任务未关联扫描器任务 ID")
+            result = await client.get_task_vul_list(str(task.scanner_task_id))
         
         if not result["success"]:
             raise HTTPException(status_code=400, detail=result.get("message", "获取漏洞列表失败"))
         
         vuln_list = result.get("data", [])
         vuln_service = VulnerabilityService(db)
-        import_result = await vuln_service.import_from_scan_result(task_id, vuln_list)
+        import_result = await vuln_service.import_from_scan_result(
+            task_id, vuln_list, source_type=scanner.scanner_type
+        )
         
         return {
             "message": "漏洞导入完成",
@@ -559,9 +591,141 @@ async def get_task_vulns(
     }
 
 
+async def _auto_import_vulns(task_id: int):
+    """后台任务：从扫描结果自动导入漏洞到漏洞管理模块"""
+    db = SessionLocal()
+    try:
+        task = db.query(ScannerTask).filter(ScannerTask.id == task_id).first()
+        if not task:
+            return
+
+        if task.vuln_import_status != "pending":
+            return
+
+        scanner = db.query(Scanner).filter(Scanner.id == task.scanner_id).first()
+        if not scanner:
+            task.vuln_import_status = "failed"
+            task.import_error = "扫描器不存在"
+            db.commit()
+            return
+
+        async with create_scanner_client(
+            scanner.ip_address, scanner.port,
+            scanner.username, scanner.password,
+            scanner.scanner_type
+        ) as client:
+            if scanner.scanner_type == ScannerType.HIDS.value:
+                result = await client.get_vulnerabilities()
+            else:
+                if not task.scanner_task_id:
+                    return
+                result = await client.get_task_vul_list(str(task.scanner_task_id))
+            
+            if result["success"]:
+                vuln_list = result.get("data", [])
+                vuln_service = VulnerabilityService(db)
+                import_result = await vuln_service.import_from_scan_result(
+                    task_id, vuln_list, source_type=scanner.scanner_type
+                )
+                logger.info(
+                    f"Auto-import for task {task_id}: "
+                    f"success={import_result.success_count}, "
+                    f"skipped={import_result.skipped_count}, "
+                    f"failed={import_result.failed_count}"
+                )
+            else:
+                task.vuln_import_status = "failed"
+                task.import_error = result.get("message", "获取漏洞列表失败")
+                db.commit()
+    except Exception as e:
+        logger.error(f"Auto-import failed for task {task_id}: {e}")
+        try:
+            task = db.query(ScannerTask).filter(ScannerTask.id == task_id).first()
+            if task:
+                task.vuln_import_status = "failed"
+                task.import_error = str(e)
+                db.commit()
+        except Exception:
+            pass
+    finally:
+        db.close()
+
+
+async def _send_scan_notification(task_id: int, user_id: int):
+    """后台任务：通过独立的 DB session 发送扫描完成通知"""
+    db = SessionLocal()
+    try:
+        task = db.query(ScannerTask).filter(ScannerTask.id == task_id).first()
+        if not task or not task.notify_enabled:
+            return
+
+        receivers = task.notify_receivers if task.notify_receivers else None
+        channels = task.notify_channels if task.notify_channels else None
+
+        default_config = db.query(NotificationConfig).filter(
+            NotificationConfig.is_default == True
+        ).first()
+
+        if not receivers and default_config:
+            receivers = default_config.default_receivers
+
+        if not channels and default_config:
+            channels = []
+            if default_config.smtp_enabled:
+                channels.append("email")
+            if default_config.dingtalk_enabled:
+                channels.append("dingtalk")
+
+        if not receivers and not channels:
+            return
+
+        smtp_config = None
+        dingtalk_config = None
+
+        if default_config:
+            smtp_config = {
+                "smtp_enabled": default_config.smtp_enabled,
+                "smtp_host": default_config.smtp_host,
+                "smtp_port": default_config.smtp_port,
+                "smtp_user": default_config.smtp_user,
+                "smtp_password": default_config.smtp_password,
+                "smtp_from": default_config.smtp_from,
+            }
+            dingtalk_config = {
+                "dingtalk_enabled": default_config.dingtalk_enabled,
+                "dingtalk_webhook": default_config.dingtalk_webhook,
+                "dingtalk_secret": default_config.dingtalk_secret,
+            }
+
+        vuln_count = None
+        if task.status == "completed" and task.vuln_import_status == "completed":
+            vuln_count = task.vuln_import_count
+
+        await notification_service.send_scan_complete_notification(
+            db=db,
+            user_id=user_id,
+            task_name=task.task_name,
+            task_id=task.id,
+            status=task.status,
+            start_time=task.start_time,
+            end_time=task.end_time,
+            vuln_count=vuln_count,
+            error_message=task.error_message if task.status == "failed" else None,
+            receivers=receivers,
+            channels=channels,
+            smtp_config=smtp_config,
+            dingtalk_config=dingtalk_config,
+        )
+    except Exception as e:
+        logger.error(f"Notification failed for task {task_id}: {e}")
+    finally:
+        db.close()
+
+
 @router.get("/tasks/{task_id}/sync-status")
 async def sync_task_status(
     task_id: int,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
@@ -577,11 +741,15 @@ async def sync_task_status(
     if not scanner:
         raise HTTPException(status_code=404, detail="扫描器不存在")
     
+    if scanner.scanner_type == ScannerType.HIDS.value:
+        raise HTTPException(status_code=400, detail="HIDS 系统不支持同步任务状态")
+    
     async with create_scanner_client(
         scanner.ip_address,
         scanner.port,
         scanner.username,
-        scanner.password
+        scanner.password,
+        scanner.scanner_type
     ) as client:
         result = await client.get_task_status(str(task.scanner_task_id))
         
@@ -602,58 +770,15 @@ async def sync_task_status(
             
             if task.status in ["completed", "failed"] and old_status == "running":
                 task.end_time = datetime.utcnow()
-                
+
+                if task.status == "completed" and task.vuln_import_status == "pending":
+                    background_tasks.add_task(_auto_import_vulns, task.id)
+
                 if task.notify_enabled:
-                    receivers = task.notify_receivers if task.notify_receivers else None
-                    channels = task.notify_channels if task.notify_channels else None
-                    
-                    if not receivers:
-                        default_config = db.query(NotificationConfig).filter(
-                            NotificationConfig.is_default == True
-                        ).first()
-                        if default_config:
-                            receivers = default_config.default_receivers
-                            channels = ["email", "dingtalk"] if (
-                                default_config.smtp_enabled or default_config.dingtalk_enabled
-                            ) else None
-                    
-                    if receivers or channels:
-                        smtp_config = {
-                            "smtp_enabled": default_config.smtp_enabled if default_config else False,
-                            "smtp_host": default_config.smtp_host if default_config else None,
-                            "smtp_port": default_config.smtp_port if default_config else 587,
-                            "smtp_user": default_config.smtp_user if default_config else None,
-                            "smtp_password": default_config.smtp_password if default_config else None,
-                            "smtp_from": default_config.smtp_from if default_config else None,
-                        } if default_config else None
-                        
-                        dingtalk_config = {
-                            "dingtalk_enabled": default_config.dingtalk_enabled if default_config else False,
-                            "dingtalk_webhook": default_config.dingtalk_webhook if default_config else None,
-                            "dingtalk_secret": default_config.dingtalk_secret if default_config else None,
-                        } if default_config else None
-                        
-                        vuln_count = None
-                        if task.status == "completed" and task.vuln_import_status == "completed":
-                            vuln_count = task.vuln_import_count
-                        
-                        background_tasks.add_task(
-                            notification_service.send_scan_complete_notification,
-                            db,
-                            current_user.id,
-                            task.task_name,
-                            task.id,
-                            task.status,
-                            task.start_time,
-                            task.end_time,
-                            vuln_count,
-                            task.error_message if task.status == "failed" else None,
-                            receivers,
-                            channels,
-                            smtp_config,
-                            dingtalk_config
-                        )
-            
+                    background_tasks.add_task(
+                        _send_scan_notification, task.id, current_user.id
+                    )
+
             db.commit()
-    
-    return ScannerTaskWithNotify.model_validate(task)
+
+    return ScannerTaskWithNotify.from_orm(task)

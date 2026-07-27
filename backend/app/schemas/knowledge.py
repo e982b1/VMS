@@ -23,7 +23,7 @@ class KnowledgeCategoryResponse(KnowledgeCategoryBase):
     created_at: datetime
 
     class Config:
-        from_attributes = True
+        orm_mode = True
 
 
 class KnowledgeBase(BaseModel):
@@ -59,7 +59,7 @@ class KnowledgeResponse(KnowledgeBase):
     attachments: List[KnowledgeAttachment] = []
 
     class Config:
-        from_attributes = True
+        orm_mode = True
 
 
 class KnowledgeBrief(BaseModel):
@@ -68,7 +68,7 @@ class KnowledgeBrief(BaseModel):
     category_id: Optional[int] = None
 
     class Config:
-        from_attributes = True
+        orm_mode = True
 
 
 class KnowledgeListResponse(BaseModel):

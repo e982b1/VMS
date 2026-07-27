@@ -36,10 +36,6 @@
           <el-icon><DataAnalysis /></el-icon>
           <template #title>统计分析</template>
         </el-menu-item>
-        <el-menu-item v-if="userStore.isAdmin" index="/admin/scanners">
-          <el-icon><Monitor /></el-icon>
-          <template #title>扫描器管理</template>
-        </el-menu-item>
         <el-sub-menu v-if="userStore.isAdmin" index="/admin/system">
           <template #title>
             <el-icon><Setting /></el-icon>
@@ -52,6 +48,10 @@
           <el-menu-item index="/admin/dictionaries">
             <el-icon><Document /></el-icon>
             <template #title>数据字典</template>
+          </el-menu-item>
+          <el-menu-item index="/admin/scanners">
+            <el-icon><Monitor /></el-icon>
+            <template #title>扫描器管理</template>
           </el-menu-item>
         </el-sub-menu>
       </el-menu>

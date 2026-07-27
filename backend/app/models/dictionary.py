@@ -9,6 +9,8 @@ class DictCategory(str, enum.Enum):
     DEPARTMENT = "department"
     VULN_SOURCE = "vuln_source"
     VULN_TYPE = "vuln_type"
+    VULN_LEVEL = "vuln_level"
+    VULN_STATUS = "vuln_status"
     TECH_STACK = "tech_stack"
     OS_TYPE = "os_type"
     DB_TYPE = "db_type"

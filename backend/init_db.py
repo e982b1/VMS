@@ -51,6 +51,20 @@ def init_db():
         # 初始化数据字典
         if db.query(DataDictionary).count() == 0:
             dictionaries = [
+                # 漏洞等级
+                {"category": "vuln_level", "name": "严重", "code": "critical", "sort_order": 1},
+                {"category": "vuln_level", "name": "高危", "code": "high", "sort_order": 2},
+                {"category": "vuln_level", "name": "中危", "code": "medium", "sort_order": 3},
+                {"category": "vuln_level", "name": "低危", "code": "low", "sort_order": 4},
+                {"category": "vuln_level", "name": "信息", "code": "info", "sort_order": 5},
+                
+                # 漏洞状态
+                {"category": "vuln_status", "name": "已提交", "code": "submitted", "sort_order": 1},
+                {"category": "vuln_status", "name": "已分派", "code": "assigned", "sort_order": 2},
+                {"category": "vuln_status", "name": "修复中", "code": "fixing", "sort_order": 3},
+                {"category": "vuln_status", "name": "待复测", "code": "retest", "sort_order": 4},
+                {"category": "vuln_status", "name": "已关闭", "code": "closed", "sort_order": 5},
+                
                 # 漏洞类型
                 {"category": "vuln_type", "name": "SQL注入", "code": "sql_injection", "sort_order": 1},
                 {"category": "vuln_type", "name": "XSS跨站脚本", "code": "xss", "sort_order": 2},

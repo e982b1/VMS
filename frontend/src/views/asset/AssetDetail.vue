@@ -173,6 +173,7 @@ import { ref, reactive, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { assetAPI, userAPI, vulnerabilityAPI, dictionaryAPI } from '@/api'
+import { useDictionaryLabels } from '@/composables/useDictionaryLabels'
 import { useUserStore } from '@/stores/user'
 
 const route = useRoute()
@@ -268,25 +269,8 @@ const handleSave = async () => {
   }
 }
 
-const getLevelType = (level) => {
-  const map = { critical: 'danger', high: 'warning', medium: '', low: 'info', info: 'info' }
-  return map[level] || ''
-}
-
-const getLevelText = (level) => {
-  const map = { critical: '严重', high: '高危', medium: '中危', low: '低危', info: '信息' }
-  return map[level] || level
-}
-
-const getStatusType = (status) => {
-  const map = { submitted: 'info', assigned: 'warning', fixing: '', retest: 'primary', closed: 'success' }
-  return map[status] || ''
-}
-
-const getStatusText = (status) => {
-  const map = { submitted: '已提交', assigned: '已分派', fixing: '修复中', retest: '待复测', closed: '已关闭' }
-  return map[status] || status
-}
+const { getLabel: getLevelText, getTagType: getLevelType } = useDictionaryLabels('vuln_level')
+const { getLabel: getStatusText, getTagType: getStatusType } = useDictionaryLabels('vuln_status')
 
 onMounted(() => {
   loadData()

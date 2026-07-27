@@ -166,6 +166,7 @@ const resetSearch = () => {
 const showAddDialog = () => {
   isEdit.value = false
   Object.assign(formData, {
+    id: undefined,
     category: '',
     name: '',
     code: '',

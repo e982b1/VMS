@@ -1,21 +1,41 @@
-# v3 - with init_db
-FROM python:3.11-alpine
+ARG NODE_IMAGE=node:20-alpine
+ARG PYTHON_IMAGE=python:3.7-slim
+
+FROM ${NODE_IMAGE} AS frontend-builder
+WORKDIR /app/frontend
+RUN npm config set registry https://registry.npmmirror.com
+COPY frontend/package*.json ./
+RUN npm install --legacy-peer-deps
+COPY frontend/ ./
+RUN npm run build
+
+
+FROM ${PYTHON_IMAGE} AS backend
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    nginx \
+    gcc \
+    default-libmysqlclient-dev \
+    pkg-config \
+    && rm -rf /var/lib/apt/lists/* \
+    && rm /etc/nginx/sites-enabled/default
 
 WORKDIR /app
 
-RUN apk add --no-cache mysql-client gcc musl-dev python3-dev libffi-dev openssl-dev
-
 COPY backend/requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
 
 COPY backend/ .
 
-# 复制并运行初始化脚本
+COPY --from=frontend-builder /app/frontend/dist /app/frontend/dist
+
+COPY nginx.conf /etc/nginx/conf.d/default.conf
+
 RUN mkdir -p uploads
 
-EXPOSE 8000
-
-# 使用启动脚本，先初始化数据库再启动服务
 COPY docker-entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
+
+EXPOSE 80
+
 ENTRYPOINT ["/entrypoint.sh"]

@@ -2,7 +2,6 @@ from sqlalchemy.orm import Session
 from fastapi import HTTPException
 from typing import Optional
 from app.models.asset import Asset
-from app.models.vulnerability import VulnerabilitySource
 from datetime import datetime
 import logging
 
@@ -30,8 +29,7 @@ class AssetService:
         
         try:
             asset = Asset(
-                ip=ip,
-                source=VulnerabilitySource.AUTO_SCAN.value
+                ip=ip
             )
             self.db.add(asset)
             self.db.commit()

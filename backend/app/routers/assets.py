@@ -1,5 +1,5 @@
-from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File, Query, Form
-from fastapi.responses import StreamingResponse
+from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File, Query, Form, Request
+from fastapi.responses import Response
 from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import func
 from typing import List, Optional
@@ -12,7 +12,8 @@ from app.models.vulnerability import Vulnerability, vulnerability_assets
 from app.schemas.asset import (
     AssetCreate, AssetUpdate, AssetResponse,
     AssetHistoryResponse, AssetStatistics,
-    SystemResponse, SystemAssetResponse
+    SystemResponse, SystemAssetResponse,
+    PaginatedAssetResponse, PaginatedSystemResponse
 )
 from app.utils.security import get_current_user, require_roles
 from app.utils.excel import export_assets_to_excel, ExcelImporter, create_asset_template
@@ -27,7 +28,7 @@ def _get_asset_id_int(asset_id: str) -> int:
         raise HTTPException(status_code=404, detail="Asset not found")
 
 
-@router.get("/", response_model=List[AssetResponse])
+@router.get("/", response_model=PaginatedAssetResponse)
 async def list_assets(
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=1000),
@@ -86,11 +87,11 @@ async def list_assets(
                 vuln_stats['total'] += stat.count
         
         # Create AssetResponse with vuln_stats
-        asset_response = AssetResponse.model_validate(asset)
+        asset_response = AssetResponse.from_orm(asset)
         asset_response.vuln_stats = vuln_stats
         result.append(asset_response)
     
-    return result
+    return {"items": result, "total": total}
 
 @router.get("/export")
 async def export_assets(
@@ -121,8 +122,8 @@ async def export_assets(
         })
 
     output = export_assets_to_excel(data)
-    return StreamingResponse(
-        output,
+    return Response(
+        content=output.getvalue(),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": "attachment; filename=assets.xlsx"}
     )
@@ -132,15 +133,15 @@ async def download_asset_template(
     current_user: User = Depends(require_roles([UserRole.ADMIN.value, UserRole.SECURITY.value]))
 ):
     output = create_asset_template()
-    return StreamingResponse(
-        output,
+    return Response(
+        content=output.getvalue(),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": "attachment; filename=asset_template.xlsx"}
     )
 
 
 # Fixed: route order, SQL query, vuln_stats
-@router.get("/systems", response_model=List[SystemResponse])
+@router.get("/systems", response_model=PaginatedSystemResponse)
 async def list_systems(
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=1000),
@@ -156,11 +157,11 @@ async def list_systems(
     
     query = db.query(
         Asset.app_system,
-        Asset.department,
-        Asset.owner_id,
-        Asset.tech_stack,
-        Asset.system_type,
-        func.count(distinct(Asset.id)).label('total_assets')
+        func.max(Asset.department).label('department'),
+        func.max(Asset.owner_id).label('owner_id'),
+        func.max(Asset.tech_stack).label('tech_stack'),
+        func.max(Asset.system_type).label('system_type'),
+        func.count(Asset.id).label('total_assets')
     ).filter(
         Asset.app_system.isnot(None),
         Asset.app_system != ''
@@ -180,10 +181,11 @@ async def list_systems(
     if current_user.role == UserRole.DEVELOPER.value:
         query = query.filter(Asset.owner_id == current_user.id)
     
-    query = query.group_by(Asset.app_system, Asset.department, Asset.owner_id, Asset.tech_stack, Asset.system_type)
+    query = query.group_by(Asset.app_system)
     
-    systems_data = query.all()
-    
+    total = query.count()
+    systems_data = query.offset((page - 1) * page_size).limit(page_size).all()
+
     result = []
     for sys_data in systems_data:
         if not sys_data.app_system:
@@ -247,7 +249,7 @@ async def list_systems(
         )
         result.append(system_response)
     
-    return result
+    return {"items": result, "total": total}
 
 
 @router.get("/systems/{system_name}/assets", response_model=List[SystemAssetResponse])
@@ -327,7 +329,7 @@ async def get_asset(
     asset = db.query(Asset).options(joinedload(Asset.owner)).filter(Asset.id == asset_id_int).first()
     if not asset:
         raise HTTPException(status_code=404, detail="Asset not found")
-    return AssetResponse.model_validate(asset)
+    return AssetResponse.from_orm(asset)
 
 
 @router.post("/", response_model=AssetResponse, status_code=status.HTTP_201_CREATED)
@@ -336,7 +338,15 @@ async def create_asset(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_roles([UserRole.ADMIN.value, UserRole.SECURITY.value]))
 ):
-    asset = Asset(**asset_data.model_dump(exclude_unset=True))
+    if asset_data.ip and asset_data.app_system:
+        existing = db.query(Asset).filter(
+            Asset.ip == asset_data.ip,
+            Asset.app_system == asset_data.app_system
+        ).first()
+        if existing:
+            raise HTTPException(status_code=409, detail=f"资产已存在: IP={asset_data.ip}, 系统={asset_data.app_system}")
+
+    asset = Asset(**asset_data.dict(exclude_unset=True))
     db.add(asset)
     db.commit()
     db.refresh(asset)
@@ -344,7 +354,7 @@ async def create_asset(
     if asset_data.owner_id:
         _create_history(db, asset.id, "owner_id", None, asset_data.owner_id, current_user.id)
 
-    return AssetResponse.model_validate(asset)
+    return AssetResponse.from_orm(asset)
 
 
 @router.put("/{asset_id}", response_model=AssetResponse)
@@ -359,7 +369,7 @@ async def update_asset(
     if not asset:
         raise HTTPException(status_code=404, detail="Asset not found")
 
-    update_data = asset_data.model_dump(exclude_unset=True)
+    update_data = asset_data.dict(exclude_unset=True)
     for field, new_value in update_data.items():
         old_value = getattr(asset, field)
         if old_value != new_value:
@@ -368,7 +378,7 @@ async def update_asset(
 
     db.commit()
     db.refresh(asset)
-    return AssetResponse.model_validate(asset)
+    return AssetResponse.from_orm(asset)
 
 
 @router.delete("/{asset_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -382,37 +392,49 @@ async def delete_asset(
     if not asset:
         raise HTTPException(status_code=404, detail="Asset not found")
 
+    db.query(vulnerability_assets).filter(
+        vulnerability_assets.c.asset_id == asset_id_int
+    ).delete(synchronize_session=False)
+
+    db.query(AssetHistory).filter(
+        AssetHistory.asset_id == asset_id_int
+    ).delete(synchronize_session=False)
+
+    db.query(Vulnerability).filter(
+        Vulnerability.asset_id == asset_id_int
+    ).update({Vulnerability.asset_id: None}, synchronize_session=False)
+
     db.delete(asset)
     db.commit()
 
 
 @router.post("/batch-delete")
 async def batch_delete_assets(
-    ids: str = Form(..., description="逗号分隔的资产 ID 列表"),
+    request: Request,
+    ids: str = Form(None, description="逗号分隔的资产 ID 列表"),
     db: Session = Depends(get_db),
     current_user: User = Depends(require_roles([UserRole.ADMIN.value]))
 ):
     """批量删除资产"""
+    if not ids:
+        ids = request.query_params.get("ids")
+    if not ids:
+        raise HTTPException(status_code=400, detail="无效的资产 ID 列表")
     id_list = [int(x.strip()) for x in ids.split(',') if x.strip().isdigit()]
     if not id_list:
         raise HTTPException(status_code=400, detail="无效的资产 ID 列表")
     
-    deleted_count = db.query(Asset).filter(Asset.id.in_(id_list)).delete(synchronize_session=False)
-    db.commit()
-    
-    return {"message": f"Successfully deleted {deleted_count} assets"}
+    db.query(vulnerability_assets).filter(
+        vulnerability_assets.c.asset_id.in_(id_list)
+    ).delete(synchronize_session=False)
 
+    db.query(AssetHistory).filter(
+        AssetHistory.asset_id.in_(id_list)
+    ).delete(synchronize_session=False)
 
-@router.get("/batch-delete")
-async def batch_delete_assets_get(
-    ids: str = Query(..., description="逗号分隔的资产 ID 列表"),
-    db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles([UserRole.ADMIN.value]))
-):
-    """批量删除资产（GET 方式，用于前端调用）"""
-    id_list = [int(x.strip()) for x in ids.split(',') if x.strip().isdigit()]
-    if not id_list:
-        raise HTTPException(status_code=400, detail="无效的资产 ID 列表")
+    db.query(Vulnerability).filter(
+        Vulnerability.asset_id.in_(id_list)
+    ).update({Vulnerability.asset_id: None}, synchronize_session=False)
     
     deleted_count = db.query(Asset).filter(Asset.id.in_(id_list)).delete(synchronize_session=False)
     db.commit()
@@ -433,6 +455,7 @@ async def import_assets(
     data = ExcelImporter.read_asset_template(content)
 
     created_count = 0
+    skipped_count = 0
     user_cache = {}
     
     for row in data:
@@ -466,14 +489,28 @@ async def import_assets(
             }
             
             if not ips:
-                asset = Asset(
-                    ip="",
-                    **base_data
-                )
-                db.add(asset)
-                created_count += 1
+                existing = db.query(Asset).filter(
+                    Asset.ip == "",
+                    Asset.app_system == app_system
+                ).first()
+                if existing:
+                    skipped_count += 1
+                else:
+                    asset = Asset(
+                        ip="",
+                        **base_data
+                    )
+                    db.add(asset)
+                    created_count += 1
             else:
                 for ip in ips:
+                    existing = db.query(Asset).filter(
+                        Asset.ip == ip,
+                        Asset.app_system == app_system
+                    ).first()
+                    if existing:
+                        skipped_count += 1
+                        continue
                     asset = Asset(
                         ip=ip,
                         **base_data
@@ -484,7 +521,7 @@ async def import_assets(
             continue
 
     db.commit()
-    return {"message": f"Successfully imported {created_count} assets"}
+    return {"message": f"Successfully imported {created_count} assets, skipped {skipped_count} duplicates"}
 
 
 @router.get("/{asset_id}/history", response_model=List[AssetHistoryResponse])
@@ -495,7 +532,7 @@ async def get_asset_history(
 ):
     asset_id_int = _get_asset_id_int(asset_id)
     history = db.query(AssetHistory).filter(AssetHistory.asset_id == asset_id_int).order_by(AssetHistory.created_at.desc()).all()
-    return [AssetHistoryResponse.model_validate(h) for h in history]
+    return [AssetHistoryResponse.from_orm(h) for h in history]
 
 
 @router.get("/{asset_id}/statistics", response_model=AssetStatistics)
@@ -576,9 +613,24 @@ async def delete_assets_by_system(
     current_user: User = Depends(require_roles([UserRole.ADMIN.value]))
 ):
     """按系统名称删除所有相关资产"""
+    
     assets = db.query(Asset).filter(Asset.app_system == app_system).all()
     if not assets:
         raise HTTPException(status_code=404, detail=f"未找到系统 '{app_system}' 对应的资产")
+    
+    asset_ids = [a.id for a in assets]
+    
+    db.query(vulnerability_assets).filter(
+        vulnerability_assets.c.asset_id.in_(asset_ids)
+    ).delete(synchronize_session=False)
+    
+    db.query(AssetHistory).filter(
+        AssetHistory.asset_id.in_(asset_ids)
+    ).delete(synchronize_session=False)
+    
+    db.query(Vulnerability).filter(
+        Vulnerability.asset_id.in_(asset_ids)
+    ).update({Vulnerability.asset_id: None}, synchronize_session=False)
     
     deleted_count = 0
     for asset in assets:

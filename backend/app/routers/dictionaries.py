@@ -36,7 +36,7 @@ async def list_dictionaries(
     total = query.count()
     items = query.order_by(DataDictionary.category, DataDictionary.sort_order, DataDictionary.name).offset((page - 1) * page_size).limit(page_size).all()
 
-    return DataDictionaryListResponse(total=total, items=[DataDictionaryResponse.model_validate(item) for item in items])
+    return DataDictionaryListResponse(total=total, items=[DataDictionaryResponse.from_orm(item) for item in items])
 
 
 @router.get("/categories", response_model=List[DictCategoryResponse])
@@ -48,6 +48,8 @@ async def list_categories(
         {"category": "department", "name": "部门列表"},
         {"category": "vuln_source", "name": "漏洞来源"},
         {"category": "vuln_type", "name": "漏洞类型"},
+        {"category": "vuln_level", "name": "漏洞等级"},
+        {"category": "vuln_status", "name": "漏洞状态"},
         {"category": "tech_stack", "name": "技术栈"},
         {"category": "os_type", "name": "操作系统"},
         {"category": "db_type", "name": "数据库类型"},
@@ -63,7 +65,7 @@ async def list_categories(
         result.append(DictCategoryResponse(
             category=cat["category"],
             name=cat["name"],
-            items=[DataDictionaryResponse.model_validate(item) for item in items]
+            items=[DataDictionaryResponse.from_orm(item) for item in items]
         ))
     
     return result
@@ -78,7 +80,7 @@ async def get_dictionary(
     item = db.query(DataDictionary).filter(DataDictionary.id == dict_id).first()
     if not item:
         raise HTTPException(status_code=404, detail="字典项不存在")
-    return DataDictionaryResponse.model_validate(item)
+    return DataDictionaryResponse.from_orm(item)
 
 
 @router.post("/", response_model=DataDictionaryResponse, status_code=status.HTTP_201_CREATED)
@@ -97,11 +99,11 @@ async def create_dictionary(
     if existing:
         raise HTTPException(status_code=400, detail="该字典项已存在")
     
-    db_item = DataDictionary(**data.model_dump())
+    db_item = DataDictionary(**data.dict())
     db.add(db_item)
     db.commit()
     db.refresh(db_item)
-    return DataDictionaryResponse.model_validate(db_item)
+    return DataDictionaryResponse.from_orm(db_item)
 
 
 @router.put("/{dict_id}", response_model=DataDictionaryResponse)
@@ -118,12 +120,12 @@ async def update_dictionary(
     if not db_item:
         raise HTTPException(status_code=404, detail="字典项不存在")
     
-    for key, value in data.model_dump(exclude_unset=True).items():
+    for key, value in data.dict(exclude_unset=True).items():
         setattr(db_item, key, value)
     
     db.commit()
     db.refresh(db_item)
-    return DataDictionaryResponse.model_validate(db_item)
+    return DataDictionaryResponse.from_orm(db_item)
 
 
 @router.delete("/{dict_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -142,3 +144,16 @@ async def delete_dictionary(
     db.delete(db_item)
     db.commit()
     return None
+
+
+@router.get("/map/{category}")
+async def get_label_map(
+    category: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    items = db.query(DataDictionary).filter(
+        DataDictionary.category == category,
+        DataDictionary.is_active == 1
+    ).order_by(DataDictionary.sort_order, DataDictionary.name).all()
+    return {item.code: item.name for item in items if item.code}

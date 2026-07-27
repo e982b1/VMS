@@ -160,13 +160,12 @@ const loadData = async () => {
 
     Object.assign(overview, overviewRes)
 
-    riskDistribution.value = [
-      { name: '严重', value: riskRes.critical },
-      { name: '高危', value: riskRes.high },
-      { name: '中危', value: riskRes.medium },
-      { name: '低危', value: riskRes.low },
-      { name: '信息', value: riskRes.info }
-    ]
+    const labels = riskRes.labels || { critical: '严重', high: '高危', medium: '中危', low: '低危', info: '信息' }
+    const levelData = riskRes.data || riskRes
+    riskDistribution.value = Object.keys(labels).map(key => ({
+      name: labels[key] || key,
+      value: levelData[key] || 0
+    }))
 
     developers.value = developersRes
     departments.value = deptsRes
@@ -205,7 +204,7 @@ const initCharts = () => {
         },
         label: { show: true, formatter: '{b}: {c} ({d}%)' },
         data: riskDistribution.value,
-        color: ['#791a1a', '#e6422e', '#f5a623', '#4caf50', '#2196f3']
+        color: ['#dc2626', '#ea580c', '#f59e0b', '#22c55e', '#3b82f6']
       }]
     })
   }

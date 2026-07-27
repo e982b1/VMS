@@ -45,14 +45,14 @@ async def login(
     return {
         "access_token": access_token,
         "token_type": "bearer",
-        "user": UserResponse.model_validate(user),
+        "user": UserResponse.from_orm(user),
         "first_login": user.first_login
     }
 
 
 @router.get("/me")
 async def get_me(current_user: User = Depends(get_current_user)):
-    return UserResponse.model_validate(current_user)
+    return UserResponse.from_orm(current_user)
 
 
 @router.post("/logout")

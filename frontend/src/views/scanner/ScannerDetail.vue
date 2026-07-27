@@ -155,7 +155,12 @@ const handleCreateTask = async () => {
 
   try {
     creatingTask.value = true
-    await scannerAPI.createScanTask(route.params.id, quickTaskForm)
+    const payload = {
+      task_name: quickTaskForm.task_name,
+      targets: quickTaskForm.targets,
+      template_id: quickTaskForm.template_id || null
+    }
+    await scannerAPI.createScanTask(route.params.id, payload)
     ElMessage.success('扫描任务创建成功')
     
     // 清空表单

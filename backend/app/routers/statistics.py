@@ -13,6 +13,14 @@ from app.utils.security import get_current_user, require_roles
 router = APIRouter(prefix="/api/statistics", tags=["统计分析"])
 
 
+def _get_label_map(db: Session, category: str) -> dict:
+    items = db.query(DataDictionary).filter(
+        DataDictionary.category == category,
+        DataDictionary.is_active == 1
+    ).all()
+    return {item.code: item.name for item in items if item.code}
+
+
 @router.get("/overview")
 async def get_overview(
     db: Session = Depends(get_db),
@@ -64,34 +72,29 @@ async def get_risk_distribution(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    critical = db.query(Vulnerability).filter(
-        Vulnerability.level == VulnerabilityLevel.CRITICAL.value,
+    results = db.query(
+        Vulnerability.level,
+        func.count(Vulnerability.id)
+    ).filter(
         Vulnerability.status != VulnerabilityStatus.CLOSED.value
-    ).count()
-    high = db.query(Vulnerability).filter(
-        Vulnerability.level == VulnerabilityLevel.HIGH.value,
-        Vulnerability.status != VulnerabilityStatus.CLOSED.value
-    ).count()
-    medium = db.query(Vulnerability).filter(
-        Vulnerability.level == VulnerabilityLevel.MEDIUM.value,
-        Vulnerability.status != VulnerabilityStatus.CLOSED.value
-    ).count()
-    low = db.query(Vulnerability).filter(
-        Vulnerability.level == VulnerabilityLevel.LOW.value,
-        Vulnerability.status != VulnerabilityStatus.CLOSED.value
-    ).count()
-    info = db.query(Vulnerability).filter(
-        Vulnerability.level == VulnerabilityLevel.INFO.value,
-        Vulnerability.status != VulnerabilityStatus.CLOSED.value
-    ).count()
+    ).group_by(Vulnerability.level).all()
 
-    return {
-        "critical": critical,
-        "high": high,
-        "medium": medium,
-        "low": low,
-        "info": info
-    }
+    label_map = _get_label_map(db, "vuln_level")
+    if not label_map:
+        label_map = {"critical": "严重", "high": "高危", "medium": "中危", "low": "低危", "info": "信息"}
+
+    data = {}
+    labels = {}
+    for level, count in results:
+        data[level] = count
+        labels[level] = label_map.get(level, level)
+
+    for level_key in label_map:
+        if level_key not in data:
+            data[level_key] = 0
+            labels[level_key] = label_map[level_key]
+
+    return {"data": data, "labels": labels}
 
 
 @router.get("/developers")
@@ -157,8 +160,21 @@ async def get_department_stats(
     departments = db.query(Asset.department).distinct().all()
     departments = [d[0] for d in departments if d[0]]
 
+    dict_items = db.query(DataDictionary).filter(
+        DataDictionary.category == "department",
+        DataDictionary.is_active == 1
+    ).all()
+    dept_label_map = {}
+    for item in dict_items:
+        if item.code:
+            dept_label_map[item.code] = item.name
+        if item.name:
+            dept_label_map[item.name] = item.name
+
     results = []
     for dept in departments:
+        display_name = dept_label_map.get(dept, dept)
+
         total = db.query(Vulnerability).join(Asset).filter(Asset.department == dept).count()
         closed = db.query(Vulnerability).join(Asset).filter(
             Asset.department == dept,
@@ -168,7 +184,7 @@ async def get_department_stats(
         repair_rate = (closed / total * 100) if total > 0 else 0
 
         results.append({
-            "department": dept,
+            "department": display_name,
             "total": total,
             "closed": closed,
             "repair_rate": round(repair_rate, 2)
@@ -183,38 +199,41 @@ async def get_asset_risk_distribution(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
+    label_map = _get_label_map(db, "vuln_level")
+    level_weights = {
+        "critical": 10,
+        "high": 5,
+        "medium": 2,
+        "low": 1,
+    }
+
     assets = db.query(Asset).all()
+    asset_ids = [a.id for a in assets]
+    if not asset_ids:
+        return []
+
+    vuln_counts = db.query(
+        Vulnerability.asset_id,
+        Vulnerability.level,
+        func.count(Vulnerability.id)
+    ).filter(
+        Vulnerability.asset_id.in_(asset_ids),
+        Vulnerability.status != VulnerabilityStatus.CLOSED.value
+    ).group_by(Vulnerability.asset_id, Vulnerability.level).all()
+
+    asset_vulns = {}
+    for asset_id, level, count in vuln_counts:
+        if asset_id not in asset_vulns:
+            asset_vulns[asset_id] = {}
+        asset_vulns[asset_id][level] = count
+
     results = []
     for asset in assets:
-        vuln_filter = or_(
-            Vulnerability.asset_id == asset.id,
-            Vulnerability.id.in_(
-                db.query(vulnerability_assets.c.vulnerability_id).filter(
-                    vulnerability_assets.c.asset_id == asset.id
-                )
-            )
-        )
-        critical = db.query(Vulnerability).filter(
-            vuln_filter,
-            Vulnerability.level == VulnerabilityLevel.CRITICAL.value,
-            Vulnerability.status != VulnerabilityStatus.CLOSED.value
-        ).count()
-        high = db.query(Vulnerability).filter(
-            vuln_filter,
-            Vulnerability.level == VulnerabilityLevel.HIGH.value,
-            Vulnerability.status != VulnerabilityStatus.CLOSED.value
-        ).count()
-        medium = db.query(Vulnerability).filter(
-            vuln_filter,
-            Vulnerability.level == VulnerabilityLevel.MEDIUM.value,
-            Vulnerability.status != VulnerabilityStatus.CLOSED.value
-        ).count()
-        low = db.query(Vulnerability).filter(
-            vuln_filter,
-            Vulnerability.level == VulnerabilityLevel.LOW.value,
-            Vulnerability.status != VulnerabilityStatus.CLOSED.value
-        ).count()
-
+        levels = asset_vulns.get(asset.id, {})
+        critical = levels.get("critical", 0)
+        high = levels.get("high", 0)
+        medium = levels.get("medium", 0)
+        low = levels.get("low", 0)
         risk_score = critical * 10 + high * 5 + medium * 2 + low * 1
 
         results.append({
@@ -238,37 +257,32 @@ async def get_top_risk_assets(
     current_user: User = Depends(get_current_user)
 ):
     assets = db.query(Asset).all()
+    asset_ids = [a.id for a in assets]
+    if not asset_ids:
+        return []
+
+    vuln_counts = db.query(
+        Vulnerability.asset_id,
+        Vulnerability.level,
+        func.count(Vulnerability.id)
+    ).filter(
+        Vulnerability.asset_id.in_(asset_ids),
+        Vulnerability.status != VulnerabilityStatus.CLOSED.value
+    ).group_by(Vulnerability.asset_id, Vulnerability.level).all()
+
+    asset_vulns = {}
+    for asset_id, level, count in vuln_counts:
+        if asset_id not in asset_vulns:
+            asset_vulns[asset_id] = {}
+        asset_vulns[asset_id][level] = count
+
     results = []
     for asset in assets:
-        vuln_filter = or_(
-            Vulnerability.asset_id == asset.id,
-            Vulnerability.id.in_(
-                db.query(vulnerability_assets.c.vulnerability_id).filter(
-                    vulnerability_assets.c.asset_id == asset.id
-                )
-            )
-        )
-        critical = db.query(Vulnerability).filter(
-            vuln_filter,
-            Vulnerability.level == VulnerabilityLevel.CRITICAL.value,
-            Vulnerability.status != VulnerabilityStatus.CLOSED.value
-        ).count()
-        high = db.query(Vulnerability).filter(
-            vuln_filter,
-            Vulnerability.level == VulnerabilityLevel.HIGH.value,
-            Vulnerability.status != VulnerabilityStatus.CLOSED.value
-        ).count()
-        medium = db.query(Vulnerability).filter(
-            vuln_filter,
-            Vulnerability.level == VulnerabilityLevel.MEDIUM.value,
-            Vulnerability.status != VulnerabilityStatus.CLOSED.value
-        ).count()
-        low = db.query(Vulnerability).filter(
-            vuln_filter,
-            Vulnerability.level == VulnerabilityLevel.LOW.value,
-            Vulnerability.status != VulnerabilityStatus.CLOSED.value
-        ).count()
-
+        levels = asset_vulns.get(asset.id, {})
+        critical = levels.get("critical", 0)
+        high = levels.get("high", 0)
+        medium = levels.get("medium", 0)
+        low = levels.get("low", 0)
         risk_score = critical * 10 + high * 5 + medium * 2 + low * 1
 
         if risk_score > 0:

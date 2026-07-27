@@ -68,7 +68,7 @@
 <script setup>
 import { ref, reactive, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { scannerAPI } from '@/api'
 
 const route = useRoute()
@@ -104,7 +104,15 @@ const fetchScanner = async () => {
   if (!route.query.id) return
   try {
     const res = await scannerAPI.get(route.query.id)
-    Object.assign(formData, res)
+    Object.assign(formData, {
+      name: res.name,
+      scanner_type: res.scanner_type,
+      ip_address: res.ip_address,
+      port: res.port,
+      username: res.username,
+      password: res.password,
+      description: res.description || ''
+    })
   } catch (error) {
     console.error('获取扫描器信息失败:', error)
     ElMessage.error('获取扫描器信息失败')
@@ -136,7 +144,7 @@ const handleSubmit = async () => {
 
 const handleTestConnection = async () => {
   try {
-    await formRef.value.validate(['ip_address', 'port', 'username', 'password'])
+    await formRef.value.validate()
     const res = await scannerAPI.testConnection({
       ip_address: formData.ip_address,
       port: formData.port,

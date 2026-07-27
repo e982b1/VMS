@@ -101,7 +101,13 @@ export const vulnerabilityAPI = {
   downloadTemplate: () => api.get('/vulnerabilities/template', { responseType: 'blob' }),
   assign: (id, assignee_id) => api.put(`/vulnerabilities/${id}/assign`, { assignee_id }),
   bulkAssign: (vulnerability_ids, assignee_id) => api.post('/vulnerabilities/bulk-assign', { vulnerability_ids, assignee_id }),
-  markFixed: (id) => api.put(`/vulnerabilities/${id}/fix`),
+  markFixed: (id, description) => {
+    const formData = new FormData()
+    if (description) formData.append('description', description)
+    return api.put(`/vulnerabilities/${id}/fix`, formData, {
+      headers: { 'Content-Type': 'multipart/form-data' }
+    })
+  },
   markFixedWithAttachment: (id, formData) => api.put(`/vulnerabilities/${id}/fix-with-attachment`, formData, {
     headers: { 'Content-Type': 'multipart/form-data' }
   }),
@@ -120,6 +126,7 @@ export const vulnerabilityAPI = {
   getRetests: (id) => api.get(`/vulnerabilities/${id}/retests`),
   getAttachments: (id) => api.get(`/vulnerabilities/${id}/attachments`),
   downloadAttachment: (vulnId, attId) => `${api.defaults.baseURL}/vulnerabilities/${vulnId}/attachments/${attId}/download`,
+  previewAttachment: (vulnId, attId) => `${api.defaults.baseURL}/vulnerabilities/${vulnId}/attachments/${attId}/preview`,
   uploadAttachment: (id, formData) => api.post(`/vulnerabilities/${id}/attachments`, formData, {
     headers: { 'Content-Type': 'multipart/form-data' }
   }),

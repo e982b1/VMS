@@ -185,8 +185,8 @@
 
         <el-form-item label="通知渠道" v-if="taskForm.notify_enabled">
           <el-checkbox-group v-model="taskForm.notify_channels">
-            <el-checkbox label="email">邮件</el-checkbox>
-            <el-checkbox label="dingtalk">钉钉</el-checkbox>
+            <el-checkbox value="email">邮件</el-checkbox>
+            <el-checkbox value="dingtalk">钉钉</el-checkbox>
           </el-checkbox-group>
         </el-form-item>
 
@@ -242,6 +242,7 @@ import { ref, reactive, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { scannerAPI } from '@/api'
+import { useDictionaryLabels } from '@/composables/useDictionaryLabels'
 
 const route = useRoute()
 const router = useRouter()
@@ -387,7 +388,10 @@ const handleSubmit = async () => {
     await formRef.value.validate()
     creatingTask.value = true
 
-    await scannerAPI.createScanTaskEnhanced(route.params.id, taskForm)
+    await scannerAPI.createScanTaskEnhanced(route.params.id, {
+      ...taskForm,
+      template_id: taskForm.template_id || null
+    })
     ElMessage.success('任务创建成功')
     dialogVisible.value = false
     fetchTasks()
@@ -467,49 +471,8 @@ const getStatusText = (status) => {
   return texts[status] || status
 }
 
-const getLevelType = (level) => {
-  const types = {
-    critical: 'danger',
-    high: 'danger',
-    medium: 'warning',
-    low: 'info',
-    info: 'info'
-  }
-  return types[level] || 'info'
-}
-
-const getLevelText = (level) => {
-  const texts = {
-    critical: '严重',
-    high: '高',
-    medium: '中',
-    low: '低',
-    info: '提示'
-  }
-  return texts[level] || level
-}
-
-const getVulnStatusType = (status) => {
-  const types = {
-    submitted: 'info',
-    assigned: 'warning',
-    fixing: 'warning',
-    retest: '',
-    closed: 'success'
-  }
-  return types[status] || 'info'
-}
-
-const getVulnStatusText = (status) => {
-  const texts = {
-    submitted: '待处理',
-    assigned: '已分配',
-    fixing: '修复中',
-    retest: '复测中',
-    closed: '已关闭'
-  }
-  return texts[status] || status
-}
+const { getLabel: getLevelText, getTagType: getLevelType } = useDictionaryLabels('vuln_level')
+const { getLabel: getVulnStatusText, getTagType: getVulnStatusType } = useDictionaryLabels('vuln_status')
 
 const getTaskTypeText = (type) => {
   const texts = {

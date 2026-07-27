@@ -49,7 +49,7 @@ class ScannerResponse(ScannerBase):
     updated_at: datetime
 
     class Config:
-        from_attributes = True
+        orm_mode = True
 
 
 class ScannerListResponse(BaseModel):
@@ -83,14 +83,14 @@ class ScannerTaskStatusEnum(str, Enum):
 
 class ScannerTaskBase(BaseModel):
     task_name: str = Field(..., description="任务名称")
-    task_type: str = Field(..., description="任务类型：vul, baseline, pwd, web 等")
+    task_type: str = Field(default="vul", description="任务类型：vul, baseline, pwd, web 等")
     targets: str = Field(..., description="扫描目标")
     template_id: Optional[str] = Field(None, description="模板 ID")
 
 
 class ScannerTaskCreate(ScannerTaskBase):
     """创建扫描任务请求"""
-    scanner_id: int = Field(..., description="扫描器 ID")
+    pass
 
 
 class ScannerTaskUpdate(BaseModel):
@@ -114,7 +114,7 @@ class ScannerTaskResponse(ScannerTaskBase):
     updated_at: datetime
 
     class Config:
-        from_attributes = True
+        orm_mode = True
 
 
 class ScannerTaskListResponse(BaseModel):

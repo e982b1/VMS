@@ -1,4 +1,4 @@
-version: '3.8'
+version: '3.7'
 
 services:
   db:
@@ -17,29 +17,28 @@ services:
       - mysql_data:/var/lib/mysql
       - ./backend/init_mysql.sql:/docker-entrypoint-initdb.d/init.sql:ro
 
-  backend:
+  app:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: vms_backend
+    container_name: vms_app
     restart: always
+    ports:
+      - "80:80"
     environment:
+      DB_HOST: db
+      DB_PORT: "3306"
+      DB_USER: vms_user
+      DB_PASSWORD: vms_pass
+      DB_NAME: vms
       DATABASE_URL: mysql+pymysql://vms_user:vms_pass@db:3306/vms?charset=utf8mb4&binary_prefix=true
       SECRET_KEY: your-secret-key-change-in-production
       DEBUG: "false"
     volumes:
-      - ./uploads:/app/uploads
+      - uploads_data:/app/uploads
     depends_on:
       - db
 
-  frontend:
-    build:
-      context: ./frontend
-      dockerfile: ../Dockerfile.frontend
-    container_name: vms_frontend
-    restart: always
-    ports:
-      - "80:80"
-
 volumes:
   mysql_data:
+  uploads_data:

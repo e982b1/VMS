@@ -176,13 +176,12 @@ const loadData = async () => {
     ])
 
     Object.assign(stats, overview)
-    riskDistribution.value = [
-      { name: '严重', value: risk.critical },
-      { name: '高危', value: risk.high },
-      { name: '中危', value: risk.medium },
-      { name: '低危', value: risk.low },
-      { name: '信息', value: risk.info }
-    ]
+    const labels = risk.labels || { critical: '严重', high: '高危', medium: '中危', low: '低危', info: '信息' }
+    const levelData = risk.data || risk
+    riskDistribution.value = Object.keys(labels).map(key => ({
+      name: labels[key] || key,
+      value: levelData[key] || 0
+    }))
     trendData.value = trend.trend
     topRiskAssets.value = topAssets
     vulnTypeStats.value = vulnTypes.slice(0, 10)

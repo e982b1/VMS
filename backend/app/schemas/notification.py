@@ -51,7 +51,7 @@ class NotificationConfigResponse(NotificationConfigBase):
     updated_at: datetime
 
     class Config:
-        from_attributes = True
+        orm_mode = True
 
 
 class EmailTestRequest(BaseModel):
@@ -66,7 +66,6 @@ class DingTalkTestRequest(BaseModel):
 
 
 class ScannerTaskCreateWithNotify(ScannerTaskBase):
-    scanner_id: int
     notify_enabled: bool = Field(default=True, description="是否启用通知")
     notify_receivers: List[str] = Field(default_factory=list, description="通知接收人列表")
     notify_channels: List[str] = Field(default_factory=lambda: ["email", "dingtalk"], description="通知渠道")
@@ -91,4 +90,4 @@ class ScannerTaskWithNotify(ScannerTaskBase):
     updated_at: datetime
 
     class Config:
-        from_attributes = True
+        orm_mode = True

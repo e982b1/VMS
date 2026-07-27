@@ -139,8 +139,19 @@ const loadConfig = async () => {
   try {
     const data = await notificationAPI.getConfig()
     config.value = {
-      ...config.value,
-      ...data
+      name: data.name || '默认配置',
+      smtp_enabled: data.smtp_enabled ?? false,
+      smtp_host: data.smtp_host || '',
+      smtp_port: data.smtp_port ?? 587,
+      smtp_user: data.smtp_user || '',
+      smtp_password: data.smtp_password || '',
+      smtp_from: data.smtp_from || '',
+      default_receivers: data.default_receivers || [],
+      dingtalk_enabled: data.dingtalk_enabled ?? false,
+      dingtalk_webhook: data.dingtalk_webhook || '',
+      dingtalk_secret: data.dingtalk_secret || '',
+      default_dingtalk_receivers: data.default_dingtalk_receivers || [],
+      is_default: data.is_default ?? false
     }
   } catch (error) {
     if (error.response?.status === 404) {

@@ -30,9 +30,6 @@
           <el-button v-if="userStore.canManageAssets" type="success" @click="handleImport">
             <el-icon><Upload /></el-icon>导入
           </el-button>
-          <el-button v-if="userStore.canManageAssets" type="info" @click="handleExport">
-            <el-icon><Download /></el-icon>导出
-          </el-button>
           <el-button v-if="userStore.canManageAssets" type="primary" @click="$router.push('/admin/assets/create')">
             <el-icon><Plus /></el-icon>新增资产
           </el-button>
@@ -97,8 +94,11 @@
       </el-table>
 
       <div class="pagination-row">
-        <div>
-          <el-button v-if="userStore.canManageAssets" type="warning" @click="handleDownloadTemplate">
+        <div class="bottom-actions">
+          <el-button v-if="userStore.canManageAssets" plain @click="handleExport">
+            <el-icon><Download /></el-icon>导出
+          </el-button>
+          <el-button v-if="userStore.canManageAssets" plain @click="handleDownloadTemplate">
             <el-icon><Document /></el-icon>下载模板
           </el-button>
         </div>
@@ -176,8 +176,8 @@ const loadSystems = async () => {
       owner_id: ownerId.value || undefined,
       system_type: systemType.value || undefined
     })
-    systems.value = res
-    total.value = res.length
+    systems.value = res.items || res
+    total.value = res.total || res.length
   } catch (error) {
     console.error('Failed to load systems:', error)
   } finally {
@@ -370,6 +370,11 @@ onMounted(() => {
   margin-top: 20px;
   padding-top: 16px;
   border-top: 1px solid #f1f5f9;
+}
+
+.bottom-actions {
+  display: flex;
+  gap: 8px;
 }
 
 :deep(.el-table th) {

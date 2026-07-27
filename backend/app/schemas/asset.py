@@ -1,5 +1,5 @@
 from pydantic import BaseModel
-from typing import Optional, Dict, Any
+from typing import Optional, Dict, Any, List, Generic, TypeVar
 from datetime import datetime
 from app.schemas.user import UserBrief
 
@@ -33,7 +33,7 @@ class AssetResponse(AssetBase):
     vuln_stats: Optional[Dict[str, Any]] = None
 
     class Config:
-        from_attributes = True
+        orm_mode = True
 
 
 class AssetBrief(BaseModel):
@@ -42,7 +42,7 @@ class AssetBrief(BaseModel):
     app_system: Optional[str] = None
 
     class Config:
-        from_attributes = True
+        orm_mode = True
 
 
 class AssetHistoryResponse(BaseModel):
@@ -54,7 +54,7 @@ class AssetHistoryResponse(BaseModel):
     created_at: datetime
 
     class Config:
-        from_attributes = True
+        orm_mode = True
 
 
 class AssetStatistics(BaseModel):
@@ -85,7 +85,7 @@ class SystemResponse(BaseModel):
     info_vulns: int = 0
 
     class Config:
-        from_attributes = True
+        orm_mode = True
 
 
 class SystemAssetResponse(AssetBase):
@@ -96,4 +96,14 @@ class SystemAssetResponse(AssetBase):
     vuln_stats: Optional[Dict[str, Any]] = None
 
     class Config:
-        from_attributes = True
+        orm_mode = True
+
+
+class PaginatedAssetResponse(BaseModel):
+    items: List[AssetResponse]
+    total: int
+
+
+class PaginatedSystemResponse(BaseModel):
+    items: List[SystemResponse]
+    total: int

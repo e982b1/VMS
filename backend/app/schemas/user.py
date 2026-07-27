@@ -28,7 +28,7 @@ class UserResponse(UserBase):
     updated_at: datetime
 
     class Config:
-        from_attributes = True
+        orm_mode = True
 
 
 class UserBrief(BaseModel):
@@ -37,4 +37,4 @@ class UserBrief(BaseModel):
     department: Optional[str] = None
 
     class Config:
-        from_attributes = True
+        orm_mode = True

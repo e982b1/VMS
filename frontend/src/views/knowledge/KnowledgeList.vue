@@ -199,11 +199,17 @@ const handleEdit = (row) => {
 
 const handleSave = async () => {
   try {
+    const payload = {
+      title: editForm.title,
+      content: editForm.content || null,
+      category_id: editForm.category_id,
+      related_types: editForm.related_types || null
+    }
     if (editForm.id) {
-      await knowledgeAPI.update(editForm.id, editForm)
+      await knowledgeAPI.update(editForm.id, payload)
       ElMessage.success('更新成功')
     } else {
-      await knowledgeAPI.create(editForm)
+      await knowledgeAPI.create(payload)
       ElMessage.success('创建成功')
     }
     editDialogVisible.value = false

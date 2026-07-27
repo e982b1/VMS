@@ -1,6 +1,7 @@
+import json
 import os
 from fastapi import APIRouter, Depends, HTTPException, status, Query, UploadFile, File, Form
-from fastapi.responses import StreamingResponse, FileResponse
+from fastapi.responses import Response, FileResponse
 from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import func, or_
 from typing import List, Optional
@@ -98,7 +99,7 @@ async def list_vulnerabilities(
         if not v.assets and v.asset:
             v.assets = [v.asset]
     
-    return VulnerabilityListResponse(total=total, items=[VulnerabilityResponse.model_validate(v) for v in vulns])
+    return VulnerabilityListResponse(total=total, items=[VulnerabilityResponse.from_orm(v) for v in vulns])
 
 
 @router.get("/template")
@@ -106,8 +107,8 @@ async def download_vulnerability_template(
     current_user: User = Depends(require_roles([UserRole.ADMIN.value, UserRole.SECURITY.value]))
 ):
     output = create_vulnerability_template()
-    return StreamingResponse(
-        output,
+    return Response(
+        content=output.getvalue(),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": "attachment; filename=vulnerability_template.xlsx"}
     )
@@ -238,8 +239,8 @@ async def export_vulnerabilities(
     wb.save(output)
     output.seek(0)
     
-    return StreamingResponse(
-        output,
+    return Response(
+        content=output.getvalue(),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": f"attachment; filename=vulnerabilities_export_{datetime.now().strftime('%Y%m%d_%H%M%S')}.xlsx"}
     )
@@ -270,7 +271,7 @@ async def get_vulnerability(
     if not vuln.assets and vuln.asset:
         vuln.assets = [vuln.asset]
 
-    return VulnerabilityResponse.model_validate(vuln)
+    return VulnerabilityResponse.from_orm(vuln)
 
 
 @router.post("/", response_model=VulnerabilityResponse, status_code=status.HTTP_201_CREATED)
@@ -279,7 +280,7 @@ async def create_vulnerability(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_roles([UserRole.ADMIN.value, UserRole.SECURITY.value]))
 ):
-    vuln_dict = vuln_data.model_dump(exclude_unset=True, exclude={'asset_ids'})
+    vuln_dict = vuln_data.dict(exclude_unset=True, exclude={'asset_ids'})
     vuln_dict['discoverer_id'] = current_user.id
     vuln_dict['status'] = VulnerabilityStatus.SUBMITTED.value
 
@@ -316,7 +317,7 @@ async def create_vulnerability(
             db.refresh(vuln)
             _create_log(db, vuln.id, current_user.id, "auto_assigned", f"自动分配给资产负责人 {primary_asset.owner.username}")
 
-    return VulnerabilityResponse.model_validate(vuln)
+    return VulnerabilityResponse.from_orm(vuln)
 
 
 @router.post("/import")
@@ -326,12 +327,15 @@ async def import_vulnerabilities(
     current_user: User = Depends(require_roles([UserRole.ADMIN.value, UserRole.SECURITY.value]))
 ):
     created_count = 0
+    vuln_asset_map = []
     for item in import_data.vulnerabilities:
-        asset_id = None
-        if item.asset_ip:
-            asset = db.query(Asset).filter(Asset.ip == item.asset_ip).first()
-            if asset:
-                asset_id = asset.id
+        asset_ids = []
+        if item.asset_ip and isinstance(item.asset_ip, str):
+            ips = [ip.strip() for ip in item.asset_ip.replace(';', ',').split(',') if ip.strip()]
+            for ip in ips:
+                asset = db.query(Asset).filter(Asset.ip == ip).first()
+                if asset:
+                    asset_ids.append(asset.id)
 
         discovered_at = None
         if item.discovered_at:
@@ -349,15 +353,24 @@ async def import_vulnerabilities(
             source=item.source,
             level=item.level,
             vuln_type=item.vuln_type,
-            asset_id=asset_id,
+            affected_version=item.affected_version,
+            asset_id=asset_ids[0] if asset_ids else None,
             discovered_at=discovered_at,
             discoverer_id=current_user.id,
             status=VulnerabilityStatus.SUBMITTED.value
         )
         db.add(vuln)
+        db.flush()
+        if len(asset_ids) > 1:
+            vuln_asset_map.append((vuln.id, asset_ids))
         created_count += 1
 
     db.commit()
+    for vuln_id, a_ids in vuln_asset_map:
+        for a_id in a_ids:
+            db.execute(vulnerability_assets.insert().values(vulnerability_id=vuln_id, asset_id=a_id))
+    if vuln_asset_map:
+        db.commit()
     return {"message": f"Successfully imported {created_count} vulnerabilities"}
 
 
@@ -381,14 +394,16 @@ async def import_vulnerabilities_excel(
         logger.info(f"第一行数据：{data[0]}")
 
     created_count = 0
+    vuln_asset_map = []
     for row in data:
-        # 提取资产 IP（支持多种列名）
-        asset_id = None
+        asset_ids = []
         asset_ip = row.get("资产 IP") or row.get("资产IP") or row.get("asset_ip") or row.get("资产 IP 地址")
-        if asset_ip:
-            asset = db.query(Asset).filter(Asset.ip == asset_ip.strip() if isinstance(asset_ip, str) else asset_ip).first()
-            if asset:
-                asset_id = asset.id
+        if asset_ip and isinstance(asset_ip, str):
+            ips = [ip.strip() for ip in asset_ip.replace(';', ',').split(',') if ip.strip()]
+            for ip in ips:
+                asset = db.query(Asset).filter(Asset.ip == ip).first()
+                if asset:
+                    asset_ids.append(asset.id)
 
         # 提取发现日期
         discovered_at = None
@@ -414,6 +429,11 @@ async def import_vulnerabilities_excel(
         if solution and isinstance(solution, str):
             solution = solution.strip()
 
+        # 提取影响版本
+        affected_version = row.get("影响版本") or row.get("affected_version")
+        if affected_version and isinstance(affected_version, str):
+            affected_version = affected_version.strip()
+
         vuln = Vulnerability(
             title=row.get("漏洞标题", "").strip() if isinstance(row.get("漏洞标题"), str) else row.get("漏洞标题", ""),
             description=row.get("描述", "").strip() if isinstance(row.get("描述"), str) else row.get("描述", ""),
@@ -422,15 +442,24 @@ async def import_vulnerabilities_excel(
             source=row.get("来源", "").strip() if isinstance(row.get("来源"), str) else row.get("来源", ""),
             level=row.get("等级", row.get("level", "medium")),
             vuln_type=row.get("类型", "").strip() if isinstance(row.get("类型"), str) else row.get("类型", ""),
-            asset_id=asset_id,
+            affected_version=affected_version,
+            asset_id=asset_ids[0] if asset_ids else None,
             discovered_at=discovered_at,
             discoverer_id=current_user.id,
             status=VulnerabilityStatus.SUBMITTED.value
         )
         db.add(vuln)
+        db.flush()
+        if len(asset_ids) > 1:
+            vuln_asset_map.append((vuln.id, asset_ids))
         created_count += 1
 
     db.commit()
+    for vuln_id, a_ids in vuln_asset_map:
+        for a_id in a_ids:
+            db.execute(vulnerability_assets.insert().values(vulnerability_id=vuln_id, asset_id=a_id))
+    if vuln_asset_map:
+        db.commit()
     return {"message": f"Successfully imported {created_count} vulnerabilities"}
 
 
@@ -445,7 +474,7 @@ async def update_vulnerability(
     if not vuln:
         raise HTTPException(status_code=404, detail="Vulnerability not found")
 
-    update_data = vuln_data.model_dump(exclude_unset=True, exclude={'asset_ids'})
+    update_data = vuln_data.dict(exclude_unset=True, exclude={'asset_ids'})
     for field, new_value in update_data.items():
         old_value = getattr(vuln, field)
         if old_value != new_value:
@@ -473,7 +502,7 @@ async def update_vulnerability(
     db.commit()
     db.refresh(vuln)
     _create_log(db, vuln.id, current_user.id, "updated", f"漏洞信息被 {current_user.username} 更新")
-    return VulnerabilityResponse.model_validate(vuln)
+    return VulnerabilityResponse.from_orm(vuln)
 
 
 @router.delete("/{vuln_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -527,7 +556,7 @@ async def assign_vulnerability(
 
     assignee_name = assignee.username
     _create_log(db, vuln.id, current_user.id, "assigned", f"漏洞被分配给 {assignee_name}")
-    return VulnerabilityResponse.model_validate(vuln)
+    return VulnerabilityResponse.from_orm(vuln)
 
 
 @router.post("/bulk-assign", response_model=dict)
@@ -563,12 +592,13 @@ async def bulk_delete_vulnerabilities(
     for vuln_id in request.vulnerability_ids:
         vuln = db.query(Vulnerability).filter(Vulnerability.id == vuln_id).first()
         if vuln:
-            if vuln.assignee_id and vuln.status not in ['fixed', 'closed']:
+            # 只允许删除已关闭的漏洞，或没有分配处理人的漏洞
+            if vuln.assignee_id and vuln.status != VulnerabilityStatus.CLOSED.value:
                 continue
             _create_log(db, vuln.id, current_user.id, "deleted", f"漏洞被管理员删除")
             db.delete(vuln)
             success_count += 1
-    
+
     db.commit()
     return {"message": f"成功删除 {success_count} 个漏洞", "success_count": success_count}
 
@@ -576,6 +606,7 @@ async def bulk_delete_vulnerabilities(
 @router.put("/{vuln_id}/fix", response_model=VulnerabilityResponse)
 async def mark_as_fixed(
     vuln_id: int,
+    description: str = Form(""),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
@@ -587,11 +618,15 @@ async def mark_as_fixed(
         raise HTTPException(status_code=403, detail="Not assigned to you")
 
     vuln.status = VulnerabilityStatus.RETEST.value
+    vuln.resolution = description.strip() if description else None
     db.commit()
     db.refresh(vuln)
 
-    _create_log(db, vuln.id, current_user.id, "fixed", f"漏洞被 {current_user.username} 标记为已修复，等待复测")
-    return VulnerabilityResponse.model_validate(vuln)
+    log_content = f"漏洞被 {current_user.username} 标记为已修复，等待复测"
+    if description and description.strip():
+        log_content += f"。修复说明：{description.strip()}"
+    _create_log(db, vuln.id, current_user.id, "fixed", log_content)
+    return VulnerabilityResponse.from_orm(vuln)
 
 
 @router.put("/{vuln_id}/fix-with-attachment", response_model=VulnerabilityResponse)
@@ -653,7 +688,7 @@ async def mark_as_fixed_with_attachment(
     db.refresh(vuln)
 
     _create_log(db, vuln.id, current_user.id, "fixed", f"漏洞被 {current_user.username} 标记为已修复，等待复测。修复说明：{description}")
-    return VulnerabilityResponse.model_validate(vuln)
+    return VulnerabilityResponse.from_orm(vuln)
 
 
 @router.put("/{vuln_id}/retest", response_model=VulnerabilityResponse)
@@ -685,7 +720,7 @@ async def submit_retest(
 
     db.commit()
     db.refresh(vuln)
-    return VulnerabilityResponse.model_validate(vuln)
+    return VulnerabilityResponse.from_orm(vuln)
 
 
 @router.put("/{vuln_id}/close", response_model=VulnerabilityResponse)
@@ -705,6 +740,7 @@ async def close_vulnerability(
 
     vuln.status = VulnerabilityStatus.CLOSED.value
     vuln.closed_at = datetime.utcnow()
+    vuln.resolution = reason.strip()
     db.commit()
     db.refresh(vuln)
 
@@ -741,7 +777,7 @@ async def close_vulnerability(
                 raise HTTPException(status_code=500, detail="文件上传失败")
     
     _create_log(db, vuln.id, current_user.id, "closed", f"漏洞被 {current_user.username} 手动关闭{reason_text}")
-    return VulnerabilityResponse.model_validate(vuln)
+    return VulnerabilityResponse.from_orm(vuln)
 
 
 @router.get("/{vuln_id}/logs", response_model=List[VulnerabilityLogResponse])
@@ -753,7 +789,7 @@ async def get_vulnerability_logs(
     logs = db.query(VulnerabilityLog).filter(
         VulnerabilityLog.vulnerability_id == vuln_id
     ).order_by(VulnerabilityLog.created_at.desc()).all()
-    return [VulnerabilityLogResponse.model_validate(log) for log in logs]
+    return [VulnerabilityLogResponse.from_orm(log) for log in logs]
 
 
 @router.get("/{vuln_id}/retests", response_model=List[RetestRecordResponse])
@@ -765,7 +801,7 @@ async def get_retest_records(
     retests = db.query(RetestRecord).filter(
         RetestRecord.vulnerability_id == vuln_id
     ).order_by(RetestRecord.created_at.desc()).all()
-    return [RetestRecordResponse.model_validate(r) for r in retests]
+    return [RetestRecordResponse.from_orm(r) for r in retests]
 
 
 @router.get("/{vuln_id}/attachments", response_model=List[VulnerabilityAttachmentResponse])
@@ -777,7 +813,7 @@ async def get_attachments(
     attachments = db.query(VulnerabilityAttachment).filter(
         VulnerabilityAttachment.vulnerability_id == vuln_id
     ).order_by(VulnerabilityAttachment.created_at.desc()).all()
-    return [VulnerabilityAttachmentResponse.model_validate(att) for att in attachments]
+    return [VulnerabilityAttachmentResponse.from_orm(att) for att in attachments]
 
 
 @router.get("/{vuln_id}/attachments/{att_id}/download")
@@ -803,6 +839,54 @@ async def download_attachment(
         path=attachment.file_path,
         filename=attachment.filename,
         media_type=attachment.file_type or "application/octet-stream"
+    )
+
+
+@router.get("/{vuln_id}/attachments/{att_id}/preview")
+async def preview_attachment(
+    vuln_id: int,
+    att_id: int,
+    token: Optional[str] = Query(None),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    attachment = db.query(VulnerabilityAttachment).filter(
+        VulnerabilityAttachment.id == att_id,
+        VulnerabilityAttachment.vulnerability_id == vuln_id
+    ).first()
+    
+    if not attachment:
+        raise HTTPException(status_code=404, detail="Attachment not found")
+    
+    if not os.path.exists(attachment.file_path):
+        raise HTTPException(status_code=404, detail="File not found")
+    
+    content_type = attachment.file_type or "application/octet-stream"
+    
+    # 图片内联预览
+    if content_type.startswith("image/"):
+        file_bytes = open(attachment.file_path, "rb").read()
+        return Response(content=file_bytes, media_type=content_type)
+    
+    # PDF 内联预览
+    if content_type == "application/pdf":
+        file_bytes = open(attachment.file_path, "rb").read()
+        return Response(
+            content=file_bytes,
+            media_type="application/pdf",
+            headers={"Content-Disposition": f"inline; filename={attachment.filename}"}
+        )
+    
+    # 文本文件内联预览（返回原文供前端展示）
+    if content_type.startswith("text/") or any(
+        attachment.filename.lower().endswith(ext) for ext in [".txt", ".log", ".csv", ".json", ".xml", ".html", ".htm", ".md"]
+    ):
+        file_bytes = open(attachment.file_path, "rb").read()
+        return Response(content=file_bytes, media_type="text/plain; charset=utf-8")
+    
+    return Response(
+        content=json.dumps({"message": "该文件类型不支持在线预览，请下载查看", "file_type": content_type}),
+        media_type="application/json"
     )
 
 

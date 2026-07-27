@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.orm import Session
 from typing import List
 from app.database import get_db
@@ -23,11 +23,13 @@ def get_admin_or_self(current_user: User = Depends(get_current_user), user_id: i
 
 @router.get("/", response_model=List[UserResponse])
 async def list_users(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(1000, ge=1, le=1000),
     db: Session = Depends(get_db),
     current_user: User = Depends(require_roles([UserRole.ADMIN.value]))
 ):
-    users = db.query(User).all()
-    return [UserResponse.model_validate(u) for u in users]
+    users = db.query(User).offset((page - 1) * page_size).limit(page_size).all()
+    return [UserResponse.from_orm(u) for u in users]
 
 
 @router.get("/{user_id}", response_model=UserResponse)
@@ -43,7 +45,7 @@ async def get_user(
     if current_user.role != UserRole.ADMIN.value and current_user.id != user_id:
         raise HTTPException(status_code=403, detail="Not authorized")
 
-    return UserResponse.model_validate(user)
+    return UserResponse.from_orm(user)
 
 
 @router.post("/", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
@@ -72,7 +74,7 @@ async def create_user(
     db.add(user)
     db.commit()
     db.refresh(user)
-    return UserResponse.model_validate(user)
+    return UserResponse.from_orm(user)
 
 
 @router.put("/{user_id}", response_model=UserResponse)
@@ -102,11 +104,17 @@ async def update_user(
         user.department = user_data.department
 
     if user_data.password:
+        # 非管理员只能通过 change-password 接口修改密码
+        if current_user.role != UserRole.ADMIN.value:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="请使用修改密码接口"
+            )
         user.password = get_password_hash(user_data.password)
 
     db.commit()
     db.refresh(user)
-    return UserResponse.model_validate(user)
+    return UserResponse.from_orm(user)
 
 
 @router.delete("/{user_id}", status_code=status.HTTP_204_NO_CONTENT)

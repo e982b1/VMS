@@ -13,6 +13,7 @@ class ScannerStatus(str, enum.Enum):
 
 class ScannerType(str, enum.Enum):
     RSAS = "rsas"  # 绿盟远程安全评估系统
+    HIDS = "hids"  # 青藤云 HIDS 系统
 
 
 class Scanner(Base):

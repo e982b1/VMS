@@ -38,7 +38,7 @@ async def get_notification_config(
         if not config:
             raise HTTPException(status_code=404, detail="未配置通知")
     
-    return NotificationConfigResponse.model_validate(config)
+    return NotificationConfigResponse.from_orm(config)
 
 
 @router.put("/config", response_model=NotificationConfigResponse)
@@ -61,7 +61,7 @@ async def update_notification_config(
             config = NotificationConfig(name="默认配置", is_default=True)
             db.add(config)
     
-    update_data = config_data.model_dump(exclude_unset=True)
+    update_data = config_data.dict(exclude_unset=True)
     for field, value in update_data.items():
         if value is not None:
             setattr(config, field, value)
@@ -73,7 +73,7 @@ async def update_notification_config(
     db.commit()
     db.refresh(config)
     
-    return NotificationConfigResponse.model_validate(config)
+    return NotificationConfigResponse.from_orm(config)
 
 
 @router.post("/test-email")
